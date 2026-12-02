@@ -32,8 +32,8 @@ public class FraudApp {
                 Metrics.expectedCalibrationError(scores, y, 10));
         System.out.printf("Threshold   %.2f%n", detector.threshold());
         System.out.printf("Precision   %.1f%%  (of transactions flagged, how many were fraud)%n", 100 * c.precision());
-        double t = detector.threshold();
-        Bootstrap.Interval recall = Bootstrap.interval(scores, y, (s, l) -> Metrics.confusion(s, l, t).recall(), 1_000, 0.95, 7);
+        double f1Threshold = detector.threshold();
+        Bootstrap.Interval recall = Bootstrap.interval(scores, y, (s, l) -> Metrics.confusion(s, l, f1Threshold).recall(), 1_000, 0.95, 7);
         System.out.printf("Recall      %.1f%%  (of all fraud, how much was caught; 95%% interval %.1f%%-%.1f%%)%n",
                 100 * recall.estimate(), 100 * recall.lower(), 100 * recall.upper());
         System.out.printf("Confusion   caught %d, missed %d, false alarms %d, correctly passed %d%n",
