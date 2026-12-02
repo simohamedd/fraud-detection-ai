@@ -55,6 +55,15 @@ public class FraudApp {
         System.out.printf("Alert budget   reviewing at most %.0f%% of purchases needs threshold %.3f: on test, %d alerts (%.2f%%), recall %.1f%%, precision %.1f%%%n",
                 100 * budget, tBudget, alerts, 100.0 * alerts / y.length, 100 * cb.recall(), 100 * cb.precision());
 
+        double psi = Metrics.populationStabilityIndex(detector.scores(validation), scores, 10);
+        List<Transaction> shifted = test.stream()
+                .map(t -> new Transaction(t.amount() * 3, t.hourOfDay(), t.distanceFromHomeKm(), t.merchantRisk(),
+                        t.online(), t.txLastHour(), t.fraud()))
+                .toList();
+        double psiShifted = Metrics.populationStabilityIndex(detector.scores(validation), detector.scores(shifted), 10);
+        System.out.printf("Score drift    PSI of test scores against validation %.3f (below 0.1 is stable); if every amount tripled it would be %.3f%n",
+                psi, psiShifted);
+
         System.out.println("\nWhat the model learned (weights on scaled features, higher = more suspicious):");
         double[] w = detector.weights();
         for (int j = 0; j < w.length; j++) System.out.printf("  %-15s %+.2f%n", Transaction.FEATURES[j], w[j]);
