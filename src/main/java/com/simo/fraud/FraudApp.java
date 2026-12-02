@@ -19,9 +19,11 @@ public class FraudApp {
         Metrics.Confusion c = Metrics.confusion(scores, y, detector.threshold());
 
         System.out.printf("Trained on %,d transactions, tested on %,d unseen ones%n", train.size(), test.size());
-        System.out.printf("ROC AUC     %.3f%n", Metrics.rocAuc(scores, y));
-        System.out.printf("Avg prec.   %.3f  (area under precision-recall; a random model gets about %.3f)%n",
-                Metrics.averagePrecision(scores, y), (double) (c.truePositives() + c.falseNegatives()) / y.length);
+        Bootstrap.Interval auc = Bootstrap.interval(scores, y, Metrics::rocAuc, 1_000, 0.95, 7);
+        Bootstrap.Interval ap = Bootstrap.interval(scores, y, Metrics::averagePrecision, 1_000, 0.95, 7);
+        System.out.printf("ROC AUC     %.3f  (95%% interval %.3f-%.3f)%n", auc.estimate(), auc.lower(), auc.upper());
+        System.out.printf("Avg prec.   %.3f  (95%% interval %.3f-%.3f; area under precision-recall, a random model gets about %.3f)%n",
+                ap.estimate(), ap.lower(), ap.upper(), (double) (c.truePositives() + c.falseNegatives()) / y.length);
         double fraudRate = (double) (c.truePositives() + c.falseNegatives()) / y.length;
         double baseline = -(fraudRate * Math.log(fraudRate) + (1 - fraudRate) * Math.log(1 - fraudRate));
         System.out.printf("Log loss    %.3f  (how honest the probabilities are; always guessing the fraud rate gets %.3f)%n",
@@ -30,7 +32,10 @@ public class FraudApp {
                 Metrics.expectedCalibrationError(scores, y, 10));
         System.out.printf("Threshold   %.2f%n", detector.threshold());
         System.out.printf("Precision   %.1f%%  (of transactions flagged, how many were fraud)%n", 100 * c.precision());
-        System.out.printf("Recall      %.1f%%  (of all fraud, how much was caught)%n", 100 * c.recall());
+        double t = detector.threshold();
+        Bootstrap.Interval recall = Bootstrap.interval(scores, y, (s, l) -> Metrics.confusion(s, l, t).recall(), 1_000, 0.95, 7);
+        System.out.printf("Recall      %.1f%%  (of all fraud, how much was caught; 95%% interval %.1f%%-%.1f%%)%n",
+                100 * recall.estimate(), 100 * recall.lower(), 100 * recall.upper());
         System.out.printf("Confusion   caught %d, missed %d, false alarms %d, correctly passed %d%n",
                 c.truePositives(), c.falseNegatives(), c.falsePositives(), c.trueNegatives());
 
