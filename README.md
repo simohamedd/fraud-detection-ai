@@ -21,6 +21,9 @@ F1 and recall targets count every fraud the same, but letting a £900 fraud thro
 ## Working to an alert budget
 A review team can only look at so many alerts. `calibrateForAlertRate(recent, 0.01)` picks the lowest threshold that flags at most 1% of the given transactions, and `Metrics.thresholdForAlertRate` does the same for any scores. Labels aren't needed, so it can be recalibrated on recent traffic. The budget is exact on the transactions it was set on and approximate on new ones (the demo flags 5.4% of the test set against a 5% budget), so leave a little headroom. Tied scores are flagged together, so a tie that would go over the budget is left out and slightly fewer alerts than the budget may be raised. The demo prints what recall and precision a 5% budget gets on the test set; a budget below the fraud rate (about 3%) can only catch part of the fraud however good the model is.
 
+## Watching for drift
+The threshold is only as good as the traffic it was tuned on. `Metrics.populationStabilityIndex(reference, recent, 10)` compares two sets of scores, say the validation set's and this week's, by cutting the reference into ten equal-sized groups at its quantiles and measuring how much the share of recent scores in each group has moved. No labels are needed, so it flags a shift before any fraud is confirmed. The usual reading is below 0.1 stable, 0.1 to 0.25 worth a look, and above 0.25 time to recalibrate or retrain. The demo prints the PSI of the test set against validation (close to zero, since both come from the same generator) and of the same purchases with every amount tripled, which is well past 0.25.
+
 ## Run
 ```bash
 mvn -q compile exec:java

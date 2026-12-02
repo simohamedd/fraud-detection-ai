@@ -3,7 +3,7 @@ package com.simo.fraud;
 import java.util.Arrays;
 import java.util.Comparator;
 
-/** Evaluation for a binary classifier: confusion matrix, precision, recall, F1, ROC AUC, average precision and log loss, plus ways to choose a threshold. */
+/** Evaluation for a binary classifier: confusion matrix, precision, recall, F1, ROC AUC, average precision, log loss and score drift, plus ways to choose a threshold. */
 public final class Metrics {
 
     public record Confusion(int truePositives, int falsePositives, int trueNegatives, int falseNegatives) {
@@ -376,6 +376,63 @@ public final class Metrics {
         double total = 0;
         for (CalibrationBin b : calibrationTable(scores, y, bins)) total += b.count() * b.gap();
         return total / scores.length;
+    }
+
+    /**
+     * Population stability index: how far the distribution of {@code actual} scores has moved from
+     * the {@code reference} scores, for example live traffic against the validation set the
+     * threshold was tuned on. The reference is cut into {@code bins} groups of roughly equal size
+     * at its quantiles, and PSI sums {@code (a - r) * ln(a / r)} over the groups, where r and a are
+     * the shares of reference and actual scores in each one. Labels aren't needed, so it can be
+     * checked on fresh traffic before any fraud is confirmed. A common reading is below 0.1 stable,
+     * 0.1 to 0.25 worth a look, and above 0.25 a shift big enough to revisit the model or threshold.
+     * Heavily tied reference scores give fewer groups, since a cut point can only be used once.
+     * A group with no scores on one side counts as holding 0.01% of them, so the result stays finite.
+     *
+     * @throws IllegalArgumentException if there are fewer than 2 bins, either set is empty, or a
+     *         score is NaN
+     */
+    public static double populationStabilityIndex(double[] reference, double[] actual, int bins) {
+        if (bins < 2) throw new IllegalArgumentException("need at least two bins, got " + bins);
+        if (reference.length == 0) throw new IllegalArgumentException("no reference scores");
+        if (actual.length == 0) throw new IllegalArgumentException("no scores to compare");
+        checkNoNaN(reference, "reference score");
+        checkNoNaN(actual, "score");
+        double[] sorted = reference.clone();
+        Arrays.sort(sorted);
+        double[] cuts = new double[bins - 1];
+        int k = 0;
+        for (int b = 1; b < bins; b++) {
+            double cut = sorted[(int) ((long) b * sorted.length / bins)];
+            // Skip repeats and a cut at the minimum, which would leave the first group empty by construction.
+            if (cut > sorted[0] && (k == 0 || cut > cuts[k - 1])) cuts[k++] = cut;
+        }
+        cuts = Arrays.copyOf(cuts, k);
+        double[] r = shares(reference, cuts);
+        double[] a = shares(actual, cuts);
+        double psi = 0;
+        for (int b = 0; b < r.length; b++) {
+            double rb = Math.max(r[b], 1e-4), ab = Math.max(a[b], 1e-4);
+            psi += (ab - rb) * Math.log(ab / rb);
+        }
+        return psi;
+    }
+
+    /** Share of the scores in each group, where group g holds scores with exactly g cut points at or below them. */
+    private static double[] shares(double[] scores, double[] cuts) {
+        double[] out = new double[cuts.length + 1];
+        for (double s : scores) {
+            int i = Arrays.binarySearch(cuts, s);
+            out[i >= 0 ? i + 1 : -i - 1]++;
+        }
+        for (int g = 0; g < out.length; g++) out[g] /= scores.length;
+        return out;
+    }
+
+    private static void checkNoNaN(double[] scores, String what) {
+        for (int i = 0; i < scores.length; i++) {
+            if (Double.isNaN(scores[i])) throw new IllegalArgumentException(what + " " + i + " is NaN");
+        }
     }
 
     private static void checkCostInputs(double[] scores, boolean[] y, double[] missCost, double falseAlarmCost) {
