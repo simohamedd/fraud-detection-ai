@@ -231,7 +231,26 @@ public class FraudDetector {
     /** How much one feature pushed the score up (positive) or down (negative), in log-odds. */
     public record Contribution(String feature, double logOdds) { }
 
-    /** Breaks a score down into each feature's contribution, biggest effect first. */
+    /**
+     * Log-odds of fraud for a purchase whose every signal sits at the training average, which is
+     * where the contributions from {@link #explain} start. Adding them all to this baseline gives
+     * the transaction's own log-odds, so {@code score(t)} is the sigmoid of that sum.
+     */
+    public double baselineLogOdds() {
+        requireTrained("read the baseline of");
+        return model.bias();
+    }
+
+    /** {@link #baselineLogOdds()} as a probability: the risk of a typical purchase. */
+    public double baselineRisk() {
+        return LogisticRegression.sigmoid(baselineLogOdds());
+    }
+
+    /**
+     * Breaks a score down into each feature's contribution, biggest effect first. Each one is
+     * measured against the average training purchase, so together with {@link #baselineLogOdds()}
+     * they add up to the transaction's log-odds of fraud.
+     */
     public List<Contribution> explain(Transaction t) {
         requireTrained("explain a score from");
         double[] x = scaler.transform(t.features());

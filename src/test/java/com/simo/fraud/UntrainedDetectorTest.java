@@ -24,6 +24,8 @@ class UntrainedDetectorTest {
         assertUntrained(() -> d.isFraud(PURCHASE), "score with");
         assertUntrained(() -> d.explain(PURCHASE), "explain");
         assertUntrained(d::weights, "weights");
+        assertUntrained(d::baselineLogOdds, "baseline");
+        assertUntrained(d::baselineRisk, "baseline");
         assertUntrained(() -> d.calibrate(validation), "calibrate");
         assertUntrained(() -> d.calibrateForRecall(validation, 0.9), "calibrate");
         Path file = dir.resolve("model.properties");

@@ -89,7 +89,7 @@ public class FraudApp {
         }
         System.out.println("\nSaved the model to " + saved + " and loaded it back.");
 
-        System.out.println("\nScoring two new purchases:");
+        System.out.printf("%nScoring two new purchases (a typical purchase starts at %.3f%% risk):%n", 100 * detector.baselineRisk());
         show(detector, new Transaction(18.40, 13, 3, 0.15, false, 0, false), "£18.40 lunch near home");
         show(detector, new Transaction(940.00, 3, 820, 0.8, true, 4, false), "£940 online at 3am, 820 km away");
     }
