@@ -3,7 +3,7 @@ package com.simo.fraud;
 import java.util.Arrays;
 import java.util.Comparator;
 
-/** Evaluation for a binary classifier: confusion matrix, precision, recall, F1, ROC AUC, average precision, log loss and score drift, plus ways to choose a threshold. */
+/** Evaluation for a binary classifier: confusion matrix, precision, recall, F1, Matthews correlation, ROC AUC, average precision, log loss and score drift, plus ways to choose a threshold. */
 public final class Metrics {
 
     public record Confusion(int truePositives, int falsePositives, int trueNegatives, int falseNegatives) {
@@ -15,6 +15,18 @@ public final class Metrics {
         }
         public double accuracy() {
             return ratio(truePositives + trueNegatives, truePositives + falsePositives + trueNegatives + falseNegatives);
+        }
+        /**
+         * Matthews correlation coefficient: the correlation between the flags and the truth, using all
+         * four cells. It runs from -1 (always wrong) through 0 (no better than chance) to 1 (perfect)
+         * and, unlike accuracy or F1, stays honest when fraud is rare: approving everything scores 0,
+         * not 97%. Returns 0 when a whole row or column of the matrix is empty, as it is then
+         * undefined and the flags carry no information.
+         */
+        public double mcc() {
+            double tp = truePositives, fp = falsePositives, tn = trueNegatives, fn = falseNegatives;
+            double denominator = Math.sqrt((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn));
+            return denominator == 0 ? 0 : (tp * tn - fp * fn) / denominator;
         }
         private static double ratio(int a, int b) { return b == 0 ? 0 : (double) a / b; }
     }

@@ -36,6 +36,7 @@ public class FraudApp {
         Bootstrap.Interval recall = Bootstrap.interval(scores, y, (s, l) -> Metrics.confusion(s, l, f1Threshold).recall(), 1_000, 0.95, 7);
         System.out.printf("Recall      %.1f%%  (of all fraud, how much was caught; 95%% interval %.1f%%-%.1f%%)%n",
                 100 * recall.estimate(), 100 * recall.lower(), 100 * recall.upper());
+        System.out.printf("MCC         %.3f  (correlation between flags and fraud: 0 is chance, 1 is perfect; approving everything gets 0)%n", c.mcc());
         System.out.printf("Confusion   caught %d, missed %d, false alarms %d, correctly passed %d%n",
                 c.truePositives(), c.falseNegatives(), c.falsePositives(), c.trueNegatives());
 
