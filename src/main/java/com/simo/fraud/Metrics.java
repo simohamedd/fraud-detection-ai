@@ -419,7 +419,15 @@ public final class Metrics {
             // Skip repeats and a cut at the minimum, which would leave the first group empty by construction.
             if (cut > sorted[0] && (k == 0 || cut > cuts[k - 1])) cuts[k++] = cut;
         }
-        cuts = Arrays.copyOf(cuts, k);
+        return populationStabilityIndex(reference, actual, Arrays.copyOf(cuts, k));
+    }
+
+    /**
+     * PSI over fixed groups: group g holds the values with exactly g of the ascending
+     * {@code cuts} at or below them. Used directly for signals with only a few distinct values,
+     * where quantile cuts would lump a rare value in with the common one.
+     */
+    static double populationStabilityIndex(double[] reference, double[] actual, double[] cuts) {
         double[] r = shares(reference, cuts);
         double[] a = shares(actual, cuts);
         double psi = 0;

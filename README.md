@@ -24,6 +24,8 @@ A review team can only look at so many alerts. `calibrateForAlertRate(recent, 0.
 ## Watching for drift
 The threshold is only as good as the traffic it was tuned on. `Metrics.populationStabilityIndex(reference, recent, 10)` compares two sets of scores, say the validation set's and this week's, by cutting the reference into ten equal-sized groups at its quantiles and measuring how much the share of recent scores in each group has moved. No labels are needed, so it flags a shift before any fraud is confirmed. The usual reading is below 0.1 stable, 0.1 to 0.25 worth a look, and above 0.25 time to recalibrate or retrain. The demo prints the PSI of the test set against validation (close to zero, since both come from the same generator) and of the same purchases with every amount tripled, which is well past 0.25.
 
+A drifting score says something changed but not what. `FraudDetector.featureDrift(reference, recent, 10)` runs the same index on each input signal and lists them biggest shift first, so you can see whether it's amounts, distance, online share or something else that moved. Signals with only a few distinct values (night time, online, purchases in the last hour) get one group per value rather than quantile cuts: only about 5% of purchases are at night, so ten quantile cuts would all land on "not night" and a jump to 30% night-time traffic would never show. The demo prints the signal behind the tripled-amounts shift, which is log amount.
+
 ## Run
 ```bash
 mvn -q compile exec:java

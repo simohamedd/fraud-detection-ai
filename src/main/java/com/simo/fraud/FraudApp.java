@@ -69,6 +69,8 @@ public class FraudApp {
         double psiShifted = Metrics.populationStabilityIndex(detector.scores(validation), detector.scores(shifted), 10);
         System.out.printf("Score drift    PSI of test scores against validation %.3f (below 0.1 is stable); if every amount tripled it would be %.3f%n",
                 psi, psiShifted);
+        FraudDetector.Drift moved = FraudDetector.featureDrift(validation, shifted, 10).get(0);
+        System.out.printf("               the signal that moved most in that case: %s (PSI %.3f)%n", moved.feature(), moved.psi());
 
         System.out.println("\nWhat the model learned (weights on scaled features, higher = more suspicious):");
         double[] w = detector.weights();
