@@ -361,6 +361,16 @@ public class FraudDetector {
         return model.weights();
     }
 
+    /**
+     * The training objective after each epoch (see {@link LogisticRegression#lossHistory()}), to
+     * check that training has converged. Empty for a detector loaded from a file, since the history
+     * isn't saved with the model.
+     */
+    public double[] trainingLoss() {
+        requireTrained("read the training loss of");
+        return model.lossHistory();
+    }
+
     static double[][] features(List<Transaction> data) {
         return data.stream().map(Transaction::features).toArray(double[][]::new);
     }

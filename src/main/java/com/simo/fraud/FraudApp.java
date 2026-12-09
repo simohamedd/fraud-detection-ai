@@ -19,6 +19,10 @@ public class FraudApp {
         Metrics.Confusion c = Metrics.confusion(scores, y, detector.threshold());
 
         System.out.printf("Trained on %,d transactions, tested on %,d unseen ones%n", train.size(), test.size());
+        double[] loss = detector.trainingLoss();
+        int last = loss.length - 1;
+        System.out.printf("Training    loss %.4f after epoch 1, %.4f after epoch %d (changed by %.5f over the last 5 epochs)%n",
+                loss[0], loss[last], loss.length, loss[last] - loss[Math.max(0, last - 5)]);
         Bootstrap.Interval auc = Bootstrap.interval(scores, y, Metrics::rocAuc, 1_000, 0.95, 7);
         Bootstrap.Interval ap = Bootstrap.interval(scores, y, Metrics::averagePrecision, 1_000, 0.95, 7);
         System.out.printf("ROC AUC     %.3f  (95%% interval %.3f-%.3f)%n", auc.estimate(), auc.lower(), auc.upper());

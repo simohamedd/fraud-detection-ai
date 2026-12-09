@@ -16,6 +16,7 @@ public class LogisticRegression {
     private final double positiveWeight;
     private double[] w;
     private double b;
+    private double[] lossHistory = new double[0];
 
     public LogisticRegression(double learningRate, double l2, int epochs, double positiveWeight) {
         if (!(positiveWeight > 0 && Double.isFinite(positiveWeight))) {
@@ -38,6 +39,7 @@ public class LogisticRegression {
         int n = x.length, d = x[0].length, batch = 64;
         w = new double[d];
         b = 0;
+        lossHistory = new double[epochs];
         int[] idx = new int[n];
         for (int i = 0; i < n; i++) idx[i] = i;
         Random r = new Random(seed);
@@ -58,6 +60,7 @@ public class LogisticRegression {
                 for (int j = 0; j < d; j++) w[j] -= learningRate * (gw[j] / total + l2 * w[j]);
                 b -= learningRate * gb / total;
             }
+            lossHistory[epoch] = objective(x, y);
         }
         // Weighting positives by k multiplies the odds the model learns by k. Taking log(k) off the
         // bias undoes that, so probabilities match the real class balance; the ranking is unchanged.
@@ -85,6 +88,36 @@ public class LogisticRegression {
 
     public double bias() {
         return b;
+    }
+
+    /**
+     * The training objective after each epoch: the class-weighted log loss on the training rows
+     * plus the L2 penalty, which is what gradient descent is minimising. It should fall quickly and
+     * then level off; if it is still dropping at the last epoch, more epochs would help, and if it
+     * jumps around or rises, the learning rate is too high. Measured before the bias correction,
+     * so it reflects the reweighted problem the model was trained on. Empty for a model that was
+     * restored rather than trained.
+     */
+    public double[] lossHistory() {
+        return lossHistory.clone();
+    }
+
+    private double objective(double[][] x, boolean[] y) {
+        double loss = 0, total = 0;
+        for (int i = 0; i < x.length; i++) {
+            double z = dot(x[i]);
+            double weight = y[i] ? positiveWeight : 1;
+            // -log(sigmoid(z)) for a positive, -log(1 - sigmoid(z)) for a negative, without overflow.
+            loss += weight * softplus(y[i] ? -z : z);
+            total += weight;
+        }
+        double penalty = 0;
+        for (double v : w) penalty += v * v;
+        return loss / total + l2 / 2 * penalty;
+    }
+
+    private static double softplus(double t) {
+        return t > 0 ? t + Math.log1p(Math.exp(-t)) : Math.log1p(Math.exp(t));
     }
 
     private double dot(double[] row) {
