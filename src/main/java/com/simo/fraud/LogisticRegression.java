@@ -17,7 +17,18 @@ public class LogisticRegression {
     private double[] w;
     private double b;
 
+    /**
+     * @throws IllegalArgumentException if the learning rate or positive weight isn't a positive
+     *         number, the L2 strength is negative or not finite, or there are fewer than 1 epochs
+     */
     public LogisticRegression(double learningRate, double l2, int epochs, double positiveWeight) {
+        if (!(learningRate > 0 && Double.isFinite(learningRate))) {
+            throw new IllegalArgumentException("learning rate must be a positive number, got " + learningRate);
+        }
+        if (!(l2 >= 0 && Double.isFinite(l2))) {
+            throw new IllegalArgumentException("L2 strength must be zero or more, got " + l2);
+        }
+        if (epochs < 1) throw new IllegalArgumentException("epochs must be at least 1, got " + epochs);
         if (!(positiveWeight > 0 && Double.isFinite(positiveWeight))) {
             throw new IllegalArgumentException("positive weight must be a positive number, got " + positiveWeight);
         }
@@ -34,7 +45,18 @@ public class LogisticRegression {
         return pos == 0 ? 1 : (double) (y.length - pos) / pos;
     }
 
+    /**
+     * Trains on rows {@code x} with labels {@code y}.
+     *
+     * @throws IllegalArgumentException if there are no rows, the labels don't match the rows, the
+     *         rows differ in width, or a feature is NaN or infinite, which would otherwise turn every
+     *         weight into NaN without any error
+     */
     public LogisticRegression fit(double[][] x, boolean[] y, long seed) {
+        checkRows(x);
+        if (y == null || y.length != x.length) {
+            throw new IllegalArgumentException("got " + x.length + " rows but " + (y == null ? 0 : y.length) + " labels");
+        }
         int n = x.length, d = x[0].length, batch = 64;
         w = new double[d];
         b = 0;
@@ -67,16 +89,44 @@ public class LogisticRegression {
 
     /** Restores a model trained earlier. */
     static LogisticRegression fromWeights(double[] weights, double bias) {
-        LogisticRegression m = new LogisticRegression(0, 0, 0, 1);
+        // The training settings are never used by a restored model.
+        LogisticRegression m = new LogisticRegression(1, 0, 1, 1);
         m.w = weights.clone();
         m.b = bias;
         return m;
     }
 
-    /** Probability that the example is positive (fraud). */
+    /**
+     * Probability that the example is positive (fraud).
+     *
+     * @throws IllegalArgumentException if the row doesn't have one value per weight
+     */
     public double predictProbability(double[] row) {
         if (w == null) throw new IllegalStateException("Call fit() first");
+        if (row.length != w.length) {
+            throw new IllegalArgumentException("expected " + w.length + " features, got " + row.length);
+        }
         return sigmoid(dot(row));
+    }
+
+    /**
+     * Checks that {@code x} is a non-empty table of finite numbers with the same width in every row.
+     * Shared with {@link StandardScaler}, which sees the same rows first.
+     */
+    static void checkRows(double[][] x) {
+        if (x == null || x.length == 0) throw new IllegalArgumentException("no training rows");
+        int d = x[0].length;
+        if (d == 0) throw new IllegalArgumentException("rows have no features");
+        for (int i = 0; i < x.length; i++) {
+            if (x[i].length != d) {
+                throw new IllegalArgumentException("row " + i + " has " + x[i].length + " features, expected " + d);
+            }
+            for (int j = 0; j < d; j++) {
+                if (!Double.isFinite(x[i][j])) {
+                    throw new IllegalArgumentException("row " + i + " has a non-finite value for feature " + j + ": " + x[i][j]);
+                }
+            }
+        }
     }
 
     public double[] weights() {
