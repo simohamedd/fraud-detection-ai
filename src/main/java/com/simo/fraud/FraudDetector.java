@@ -136,6 +136,35 @@ public class FraudDetector {
         return d;
     }
 
+    /** Upper limit on epochs when training stops early; the held-out loss normally levels off well before it. */
+    static final int MAX_EPOCHS = 200;
+
+    /** How many epochs in a row the held-out loss may fail to improve before training stops. */
+    static final int PATIENCE = 5;
+
+    /**
+     * Trains a detector, using {@code validation} to decide when to stop: after each epoch the log
+     * loss on the validation set is measured, training stops once it hasn't improved for
+     * {@value #PATIENCE} epochs (or after {@value #MAX_EPOCHS}), and the weights from the best epoch
+     * are kept. {@link #train(List, long)} always runs 40 epochs, which may be too few on a harder
+     * problem or more than needed on an easy one. The validation set is scaled with the training
+     * statistics and never trained on, so it can still be used to {@link #calibrate} the threshold.
+     *
+     * @throws IllegalArgumentException if either set is empty or doesn't contain both fraud and
+     *         genuine purchases
+     */
+    public static FraudDetector train(List<Transaction> data, List<Transaction> validation, long seed) {
+        requireBothClasses(data, "Training data");
+        requireBothClasses(validation, "Validation data");
+        double[][] x = features(data);
+        boolean[] y = labels(data);
+        FraudDetector d = new FraudDetector(new LogisticRegression(0.1, 1e-4, MAX_EPOCHS, LogisticRegression.balancedWeight(y)));
+        d.scaler.fit(x);
+        d.model.fit(d.scaler.transform(x), y, seed, d.scaler.transform(features(validation)), labels(validation), PATIENCE);
+        d.trained = true;
+        return d;
+    }
+
     /**
      * Chooses the threshold that maximises F1 on a held-out validation set.
      *
@@ -369,6 +398,24 @@ public class FraudDetector {
     public double[] trainingLoss() {
         requireTrained("read the training loss of");
         return model.lossHistory();
+    }
+
+    /**
+     * Validation log loss after each epoch for a detector trained with
+     * {@link #train(List, List, long)}; empty otherwise, including after {@link #load}.
+     */
+    public double[] validationLoss() {
+        requireTrained("read the validation loss of");
+        return model.validationLossHistory();
+    }
+
+    /**
+     * The epoch whose weights were kept: the one with the lowest validation loss when trained with
+     * early stopping, otherwise the last of the 40. 0 for a detector loaded from a file.
+     */
+    public int bestEpoch() {
+        requireTrained("read the best epoch of");
+        return model.bestEpoch();
     }
 
     static double[][] features(List<Transaction> data) {

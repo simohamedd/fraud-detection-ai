@@ -23,6 +23,9 @@ public class FraudApp {
         int last = loss.length - 1;
         System.out.printf("Training    loss %.4f after epoch 1, %.4f after epoch %d (changed by %.5f over the last 5 epochs)%n",
                 loss[0], loss[last], loss.length, loss[last] - loss[Math.max(0, last - 5)]);
+        FraudDetector early = FraudDetector.train(train, validation, 7);
+        System.out.printf("Early stop  validation loss was lowest after epoch %d, so training stopped at epoch %d and kept those weights%n",
+                early.bestEpoch(), early.validationLoss().length);
         Bootstrap.Interval auc = Bootstrap.interval(scores, y, Metrics::rocAuc, 1_000, 0.95, 7);
         Bootstrap.Interval ap = Bootstrap.interval(scores, y, Metrics::averagePrecision, 1_000, 0.95, 7);
         System.out.printf("ROC AUC     %.3f  (95%% interval %.3f-%.3f)%n", auc.estimate(), auc.lower(), auc.upper());
