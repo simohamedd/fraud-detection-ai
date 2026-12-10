@@ -34,7 +34,18 @@ public final class Metrics {
     private Metrics() {
     }
 
+    /**
+     * Counts the four outcomes of flagging every example that scores at least {@code threshold}.
+     *
+     * @throws IllegalArgumentException if the inputs differ in length, or the threshold or a score
+     *         is NaN: a NaN is never at or above a threshold, so it would quietly count as passed
+     */
     public static Confusion confusion(double[] scores, boolean[] y, double threshold) {
+        if (scores.length != y.length) {
+            throw new IllegalArgumentException("got " + scores.length + " scores but " + y.length + " labels");
+        }
+        if (Double.isNaN(threshold)) throw new IllegalArgumentException("threshold is NaN");
+        checkNoNaN(scores, "score");
         int tp = 0, fp = 0, tn = 0, fn = 0;
         for (int i = 0; i < y.length; i++) {
             boolean predicted = scores[i] >= threshold;
