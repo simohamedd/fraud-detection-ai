@@ -1,7 +1,9 @@
 package com.simo.fraud;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.List;
 
 /** Evaluation for a binary classifier: confusion matrix, precision, recall, F1, Matthews correlation, ROC AUC, average precision, log loss and score drift, plus ways to choose a threshold. */
 public final class Metrics {
@@ -124,6 +126,51 @@ public final class Metrics {
             ap += (double) newPos / totalPos * tp / flagged;
         }
         return ap;
+    }
+
+    /**
+     * One point on the precision-recall curve: what flagging every example scoring at least
+     * {@code threshold} would give.
+     */
+    public record CurvePoint(double threshold, int flagged, double precision, double recall) { }
+
+    /**
+     * The precision-recall curve behind {@link #averagePrecision}, one point per distinct score,
+     * highest threshold first. Each point flags every example scoring at least its threshold, tied
+     * scores together, so it matches {@link #confusion} at that threshold. Recall rises with every
+     * point and reaches 1 at the last one. Use it to plot the trade-off or to read off what
+     * precision a recall target costs before settling on a threshold.
+     *
+     * @throws IllegalArgumentException if the inputs are empty or differ in length, a score is NaN,
+     *         or there are no fraud examples, since recall would be undefined
+     */
+    public static List<CurvePoint> precisionRecallCurve(double[] scores, boolean[] y) {
+        if (scores.length != y.length) throw new IllegalArgumentException("scores and labels differ in length");
+        if (scores.length == 0) throw new IllegalArgumentException("no scores to build a curve from");
+        int totalPos = 0;
+        for (int i = 0; i < y.length; i++) {
+            if (Double.isNaN(scores[i])) throw new IllegalArgumentException("score " + i + " is NaN");
+            if (y[i]) totalPos++;
+        }
+        if (totalPos == 0) throw new IllegalArgumentException("no fraud examples to measure recall on");
+
+        Integer[] order = new Integer[scores.length];
+        for (int i = 0; i < order.length; i++) order[i] = i;
+        Arrays.sort(order, Comparator.comparingDouble((Integer i) -> scores[i]).reversed());
+
+        List<CurvePoint> curve = new ArrayList<>();
+        int tp = 0, flagged = 0;
+        int i = 0;
+        while (i < order.length) {
+            double s = scores[order[i]];
+            while (i < order.length && scores[order[i]] == s) {
+                if (y[order[i]]) tp++;
+                flagged++;
+                i++;
+            }
+            curve.add(new CurvePoint(s, flagged, (double) tp / flagged, (double) tp / totalPos));
+        }
+        return curve;
     }
 
     /**
