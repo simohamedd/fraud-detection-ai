@@ -2,8 +2,11 @@ package com.simo.fraud;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Properties;
@@ -12,6 +15,7 @@ import java.io.Writer;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
+import java.util.UUID;
 
 /** Ties together feature scaling, the model and a decision threshold. */
 public class FraudDetector {
@@ -34,7 +38,17 @@ public class FraudDetector {
         this.model = model;
     }
 
-    /** Saves the trained model (scaling, weights and threshold) as a small text file. */
+    /**
+     * Saves the trained model (scaling, weights and threshold) as a small text file.
+     *
+     * <p>The model is written to a temporary file next to {@code file} and then moved into place,
+     * so a crash or a full disk part-way through never leaves a half-written model behind: the
+     * file holds either the previous model or the new one, and {@link #load} never sees a
+     * truncated mix. If the save fails, the temporary file is removed and any existing model at
+     * {@code file} is left as it was.
+     *
+     * @throws IOException if the file can't be written or moved into place
+     */
     public void save(Path file) throws IOException {
         requireTrained("save");
         Properties p = new Properties();
@@ -44,8 +58,21 @@ public class FraudDetector {
         p.setProperty("weights", join(model.weights()));
         p.setProperty("bias", Double.toString(model.bias()));
         p.setProperty("threshold", Double.toString(threshold));
-        try (Writer w = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-            p.store(w, "Fraud detection model");
+        Path target = file.toAbsolutePath();
+        // Same directory, so the final move is a rename rather than a copy across file systems.
+        Path tmp = target.resolveSibling(target.getFileName() + "." + UUID.randomUUID() + ".tmp");
+        try {
+            try (Writer w = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+                p.store(w, "Fraud detection model");
+            }
+            try {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                // Some file systems can't rename atomically; a plain replace is still better than writing in place.
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(tmp);
         }
     }
 
