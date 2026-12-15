@@ -31,6 +31,9 @@ public class FraudApp {
         System.out.printf("ROC AUC     %.3f  (95%% interval %.3f-%.3f)%n", auc.estimate(), auc.lower(), auc.upper());
         System.out.printf("Avg prec.   %.3f  (95%% interval %.3f-%.3f; area under precision-recall, a random model gets about %.3f)%n",
                 ap.estimate(), ap.lower(), ap.upper(), (double) (c.truePositives() + c.falseNegatives()) / y.length);
+        Bootstrap.Interval gap = Bootstrap.difference(early.scores(test), scores, y, Metrics::averagePrecision, 1_000, 0.95, 7);
+        System.out.printf("Early stop  vs 40 epochs: average precision %+.3f (95%% interval %+.3f to %+.3f, %s)%n",
+                gap.estimate(), gap.lower(), gap.upper(), gap.contains(0) ? "no real difference" : "a real difference");
         double fraudRate = (double) (c.truePositives() + c.falseNegatives()) / y.length;
         double baseline = -(fraudRate * Math.log(fraudRate) + (1 - fraudRate) * Math.log(1 - fraudRate));
         System.out.printf("Log loss    %.3f  (how honest the probabilities are; always guessing the fraud rate gets %.3f)%n",
