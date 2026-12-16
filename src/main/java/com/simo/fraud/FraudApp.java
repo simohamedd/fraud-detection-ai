@@ -71,6 +71,12 @@ public class FraudApp {
         System.out.printf("Alert budget   reviewing at most %.0f%% of purchases needs threshold %.3f: on test, %d alerts (%.2f%%), recall %.1f%%, precision %.1f%%%n",
                 100 * budget, tBudget, alerts, 100.0 * alerts / y.length, 100 * cb.recall(), 100 * cb.precision());
 
+        List<FraudDetector.Alert> queue = detector.reviewQueue(test);
+        List<FraudDetector.Alert> byRisk = queue.stream()
+                .sorted(java.util.Comparator.comparingDouble(FraudDetector.Alert::risk).reversed()).toList();
+        System.out.printf("Review queue   %d alerts on test; the first 25 by expected loss hold £%,.0f of fraud, the first 25 by risk alone £%,.0f%n",
+                queue.size(), fraudValue(queue, 25), fraudValue(byRisk, 25));
+
         double psi = Metrics.populationStabilityIndex(detector.scores(validation), scores, 10);
         List<Transaction> shifted = test.stream()
                 .map(t -> new Transaction(t.amount() * 3, t.hourOfDay(), t.distanceFromHomeKm(), t.merchantRisk(),
@@ -105,6 +111,10 @@ public class FraudApp {
         System.out.printf("%nScoring two new purchases (a typical purchase starts at %.3f%% risk):%n", 100 * detector.baselineRisk());
         show(detector, new Transaction(18.40, 13, 3, 0.15, false, 0, false), "£18.40 lunch near home");
         show(detector, new Transaction(940.00, 3, 820, 0.8, true, 4, false), "£940 online at 3am, 820 km away");
+    }
+
+    private static double fraudValue(List<FraudDetector.Alert> alerts, int n) {
+        return alerts.stream().limit(n).filter(a -> a.transaction().fraud()).mapToDouble(a -> a.transaction().amount()).sum();
     }
 
     private static void show(FraudDetector d, Transaction t, String label) {

@@ -284,6 +284,31 @@ public class FraudDetector {
         return data.stream().mapToDouble(this::score).toArray();
     }
 
+    /** A flagged transaction with its risk and the amount the bank expects to lose by approving it. */
+    public record Alert(Transaction transaction, double risk, double expectedLoss) { }
+
+    /**
+     * The transactions this detector flags, in the order an analyst should review them: highest
+     * expected loss (risk times amount) first. Risk alone would put a £5 purchase at 90% ahead of a
+     * £2,000 one at 60%, though the second stands to lose far more. Since the risk scores are real
+     * probabilities, risk times amount is what approving the purchase is expected to cost. Ties go
+     * to the higher risk, then to the order the transactions were given in.
+     *
+     * @throws IllegalArgumentException if {@code data} is null
+     */
+    public List<Alert> reviewQueue(List<Transaction> data) {
+        requireTrained("build a review queue with");
+        if (data == null) throw new IllegalArgumentException("Transactions to review are null");
+        List<Alert> out = new ArrayList<>();
+        for (Transaction t : data) {
+            double risk = score(t);
+            if (risk >= threshold) out.add(new Alert(t, risk, risk * t.amount()));
+        }
+        // List.sort is stable, so equal alerts keep their input order.
+        out.sort(Comparator.comparingDouble(Alert::expectedLoss).thenComparingDouble(Alert::risk).reversed());
+        return out;
+    }
+
     /** How much one feature pushed the score up (positive) or down (negative), in log-odds. */
     public record Contribution(String feature, double logOdds) { }
 
