@@ -1,5 +1,6 @@
 package com.simo.fraud;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -49,6 +50,46 @@ class FeatureDriftTest {
         FraudDetector.Drift top = FraudDetector.featureDrift(reference, nocturnal, 10).get(0);
         assertEquals("night time", top.feature());
         assertTrue(top.psi() > 0.25, "psi was " + top.psi());
+    }
+
+    @Test
+    void aSignalThatWasConstantInTheReferenceCanStillDrift() {
+        // With no night-time purchases in the reference, the old grouping had a single group and
+        // reported a PSI of 0 however much recent traffic moved to the middle of the night.
+        List<Transaction> daytime = reference.stream().filter(t -> t.hourOfDay() >= 6 && t.hourOfDay() < 23).toList();
+        List<Transaction> nocturnal = new java.util.ArrayList<>();
+        for (int i = 0; i < recent.size(); i++) {
+            Transaction t = recent.get(i);
+            nocturnal.add(i % 3 == 0
+                    ? new Transaction(t.amount(), 2, t.distanceFromHomeKm(), t.merchantRisk(), t.online(), t.txLastHour(), t.fraud())
+                    : t);
+        }
+        FraudDetector.Drift top = FraudDetector.featureDrift(daytime, nocturnal, 10).get(0);
+        assertEquals("night time", top.feature());
+        assertTrue(top.psi() > 0.25, "psi was " + top.psi());
+    }
+
+    @Test
+    void valuesTheReferenceNeverTookCountAsAShift() {
+        List<Transaction> calm = reference.stream().filter(t -> t.txLastHour() <= 2).toList();
+        List<Transaction> bursts = new java.util.ArrayList<>();
+        for (int i = 0; i < recent.size(); i++) {
+            Transaction t = recent.get(i);
+            bursts.add(i % 5 == 0
+                    ? new Transaction(t.amount(), t.hourOfDay(), t.distanceFromHomeKm(), t.merchantRisk(), t.online(), 10, t.fraud())
+                    : t);
+        }
+        FraudDetector.Drift top = FraudDetector.featureDrift(calm, bursts, 10).get(0);
+        assertEquals("tx last hour", top.feature());
+        assertTrue(top.psi() > 1, "psi was " + top.psi());
+    }
+
+    @Test
+    void levelCutsGiveEachValueAndEachGapItsOwnGroup() {
+        assertArrayEquals(new double[] {0, Double.MIN_VALUE, 1, Math.nextUp(1.0)}, FraudDetector.levelCuts(new double[] {0, 1}));
+        // Neighbouring doubles have nothing between them, so no gap group is added there.
+        double next = Math.nextUp(1.0);
+        assertArrayEquals(new double[] {1, next, Math.nextUp(next)}, FraudDetector.levelCuts(new double[] {1, next}));
     }
 
     @Test

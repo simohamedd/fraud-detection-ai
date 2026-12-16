@@ -371,7 +371,9 @@ public class FraudDetector {
      * and a trained model aren't needed, and the usual reading applies to each signal: below 0.1
      * stable, 0.1 to 0.25 worth a look, above 0.25 a real shift. A signal with at most {@code bins}
      * distinct values in the reference, such as night time or online, gets one group per value, so
-     * even a rare value that becomes common shows up; the others are cut at the reference quantiles.
+     * even a rare value that becomes common shows up, and values the reference never took get
+     * groups of their own, so a signal that was constant in the reference can still drift; the
+     * others are cut at the reference quantiles.
      *
      * @throws IllegalArgumentException if either set is empty or {@code bins} is less than 2
      */
@@ -388,12 +390,30 @@ public class FraudDetector {
             // A yes/no signal that is rare in the reference (say 5% online) has no quantile cut
             // between its two values, so it would never show drift. Give each value its own group.
             double psi = levels.length <= bins
-                    ? Metrics.populationStabilityIndex(r, a, Arrays.copyOfRange(levels, 1, levels.length))
+                    ? Metrics.populationStabilityIndex(r, a, levelCuts(levels))
                     : Metrics.populationStabilityIndex(r, a, bins);
             out.add(new Drift(Transaction.FEATURES[j], psi));
         }
         out.sort(Comparator.comparingDouble(Drift::psi).reversed());
         return out;
+    }
+
+    /**
+     * Cut points that give each reference level its own group, plus a group for the values below,
+     * between and above them. The reference never lands in those extra groups, so recent values it
+     * never took (a signal that was always 0, or bursts bigger than any seen before) count as a
+     * shift instead of being lumped in with the nearest familiar value.
+     */
+    static double[] levelCuts(double[] levels) {
+        double[] cuts = new double[2 * levels.length];
+        int k = 0;
+        for (int i = 0; i < levels.length; i++) {
+            cuts[k++] = levels[i];
+            double above = Math.nextUp(levels[i]);
+            // Adjacent doubles leave no room for anything in between.
+            if (i + 1 == levels.length || above < levels[i + 1]) cuts[k++] = above;
+        }
+        return Arrays.copyOf(cuts, k);
     }
 
     private static double[] column(double[][] x, int j) {
