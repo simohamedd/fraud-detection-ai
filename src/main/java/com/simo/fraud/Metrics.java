@@ -283,6 +283,58 @@ public final class Metrics {
     }
 
     /**
+     * The lowest threshold at which at least {@code targetPrecision} of the flagged examples are
+     * fraud, so as much fraud as possible is caught while keeping false alarms to that share.
+     *
+     * <p>Review teams often put their limit this way ("at least 80% of our alerts should be real")
+     * rather than as a recall target. Precision doesn't fall steadily as the threshold drops: a run
+     * of fraud lower down can lift it back over the target. So every distinct score is tried, from
+     * highest to lowest with ties flagged together, and the lowest one that still meets the target
+     * wins. Like {@link #bestF1Threshold}, the threshold returned sits halfway between that score
+     * and the next lower one.
+     *
+     * @throws IllegalArgumentException if the target isn't in (0, 1], the inputs differ in length,
+     *         a score is NaN, there are no fraud examples, or no threshold reaches the target (the
+     *         message gives the best precision that can be reached)
+     */
+    public static double thresholdForPrecision(double[] scores, boolean[] y, double targetPrecision) {
+        if (!(targetPrecision > 0 && targetPrecision <= 1)) {
+            throw new IllegalArgumentException("target precision must be in (0, 1], got " + targetPrecision);
+        }
+        if (scores.length != y.length) throw new IllegalArgumentException("scores and labels differ in length");
+        int totalPos = 0;
+        for (int i = 0; i < y.length; i++) {
+            if (Double.isNaN(scores[i])) throw new IllegalArgumentException("score " + i + " is NaN");
+            if (y[i]) totalPos++;
+        }
+        if (totalPos == 0) throw new IllegalArgumentException("no fraud examples to measure precision on");
+
+        Integer[] order = new Integer[scores.length];
+        for (int i = 0; i < order.length; i++) order[i] = i;
+        Arrays.sort(order, Comparator.comparingDouble((Integer i) -> scores[i]).reversed());
+
+        double best = Double.NaN, bestPrecision = 0;
+        int tp = 0, flagged = 0;
+        int i = 0;
+        while (i < order.length) {
+            double s = scores[order[i]];
+            while (i < order.length && scores[order[i]] == s) {
+                if (y[order[i]]) tp++;
+                flagged++;
+                i++;
+            }
+            bestPrecision = Math.max(bestPrecision, (double) tp / flagged);
+            // Compare counts rather than ratios so 4 of 5 meets a target of 0.8 despite rounding.
+            if (tp >= targetPrecision * flagged - 1e-9) best = i < order.length ? between(s, scores[order[i]]) : s;
+        }
+        if (Double.isNaN(best)) {
+            throw new IllegalArgumentException("no threshold reaches a precision of " + targetPrecision
+                    + "; the best that can be reached is " + bestPrecision);
+        }
+        return best;
+    }
+
+    /**
      * The lowest threshold that flags at most {@code maxAlertRate} of the examples.
      *
      * <p>A review team can only look at so many alerts a day, so the useful question is often

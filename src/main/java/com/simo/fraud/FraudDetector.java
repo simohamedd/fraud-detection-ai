@@ -218,6 +218,20 @@ public class FraudDetector {
     }
 
     /**
+     * Sets the lowest threshold at which at least {@code targetPrecision} of the alerts on a
+     * held-out validation set are fraud, catching as much fraud as that share of false alarms allows.
+     *
+     * @throws IllegalArgumentException if the target isn't in (0, 1], the set is empty or lacks
+     *         fraud or genuine purchases, or no threshold reaches the target on it; the current
+     *         threshold is kept in that case
+     */
+    public void calibrateForPrecision(List<Transaction> validation, double targetPrecision) {
+        requireTrained("calibrate");
+        requireBothClasses(validation, "Validation data");
+        threshold = Metrics.thresholdForPrecision(scores(validation), labels(validation), targetPrecision);
+    }
+
+    /**
      * Sets the threshold that costs the least on a held-out validation set, where a missed fraud
      * loses its amount and each false alarm costs {@code reviewCost} (an analyst's time, a call to
      * the customer). Large frauds then count for more than small ones, which F1 ignores.
