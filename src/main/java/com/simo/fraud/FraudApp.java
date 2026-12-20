@@ -55,6 +55,11 @@ public class FraudApp {
         System.out.printf("Recall target  catching 95%% of validation fraud needs threshold %.2f: on test, recall %.1f%%, precision %.1f%%, false alarms %d%n",
                 t95, 100 * c95.recall(), 100 * c95.precision(), c95.falsePositives());
 
+        double p80 = Metrics.thresholdForPrecision(detector.scores(validation), FraudDetector.labels(validation), 0.8);
+        Metrics.Confusion c80 = Metrics.confusion(scores, y, p80);
+        System.out.printf("Precision target keeping 80%% of validation alerts real fraud needs threshold %.2f: on test, precision %.1f%%, recall %.1f%%, false alarms %d%n",
+                p80, 100 * c80.precision(), 100 * c80.recall(), c80.falsePositives());
+
         double review = 5;
         double[] amounts = FraudDetector.amounts(test);
         double tCost = Metrics.minCostThreshold(detector.scores(validation), FraudDetector.labels(validation),
