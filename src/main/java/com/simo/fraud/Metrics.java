@@ -235,7 +235,7 @@ public final class Metrics {
             double f1 = 2.0 * tp / (2.0 * tp + fp + (totalPos - tp));
             if (f1 > bestF1) {
                 bestF1 = f1;
-                best = i < order.length ? (s + scores[order[i]]) / 2 : s;
+                best = i < order.length ? between(s, scores[order[i]]) : s;
             }
         }
         return best;
@@ -278,7 +278,7 @@ public final class Metrics {
                 if (y[order[i]]) tp++;
                 i++;
             }
-            if (tp >= needed) return i < order.length ? (s + scores[order[i]]) / 2 : s;
+            if (tp >= needed) return i < order.length ? between(s, scores[order[i]]) : s;
         }
     }
 
@@ -323,8 +323,8 @@ public final class Metrics {
             i = j;
         }
         double top = sorted[n - 1];
-        if (flagged == 0) return top < 1 ? (top + 1) / 2 : Math.nextUp(top);
-        return i >= 0 ? (lastFlagged + sorted[i]) / 2 : lastFlagged;
+        if (flagged == 0) return top < 1 ? between(1, top) : Math.nextUp(top);
+        return i >= 0 ? between(lastFlagged, sorted[i]) : lastFlagged;
     }
 
     /**
@@ -375,7 +375,7 @@ public final class Metrics {
         double top = scores[order[0]];
         double best = Double.NaN, bestCost = Double.POSITIVE_INFINITY;
         if (top < 1) {
-            best = (top + 1) / 2;
+            best = between(1, top);
             bestCost = cost;
         }
 
@@ -389,7 +389,7 @@ public final class Metrics {
             }
             if (cost < bestCost - 1e-9) {
                 bestCost = cost;
-                best = i < order.length ? (s + scores[order[i]]) / 2 : s;
+                best = i < order.length ? between(s, scores[order[i]]) : s;
             }
         }
         return best;
@@ -505,6 +505,17 @@ public final class Metrics {
         }
         for (int g = 0; g < out.length; g++) out[g] /= scores.length;
         return out;
+    }
+
+    /**
+     * A threshold that flags {@code higher} but not {@code lower}: halfway between them when there
+     * is room, otherwise {@code higher} itself. Neighbouring doubles (a saturated sigmoid gives
+     * 0.9999999999999999 and 0.9999999999999998, say) have nothing in between, and their midpoint
+     * rounds to one of the two; if it rounded down, the lower score would be flagged as well.
+     */
+    static double between(double higher, double lower) {
+        double mid = (higher + lower) / 2;
+        return mid > lower ? mid : higher;
     }
 
     private static void checkNoNaN(double[] scores, String what) {
