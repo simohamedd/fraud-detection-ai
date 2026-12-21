@@ -10,9 +10,30 @@ package com.simo.fraud;
  * @param online            card-not-present purchase
  * @param txLastHour        number of purchases on the card in the previous hour
  * @param fraud             known label (used for training and evaluation)
+ * @throws IllegalArgumentException if a value is impossible: a negative or non-finite amount or
+ *         distance, an hour outside 0-23, a merchant risk outside 0-1, or a negative count. Such a
+ *         record would otherwise turn into a NaN feature, score NaN and never be flagged.
  */
 public record Transaction(double amount, int hourOfDay, double distanceFromHomeKm, double merchantRisk,
                           boolean online, int txLastHour, boolean fraud) {
+
+    public Transaction {
+        if (!(amount >= 0 && Double.isFinite(amount))) {
+            throw new IllegalArgumentException("amount must be zero or more, got " + amount);
+        }
+        if (hourOfDay < 0 || hourOfDay > 23) {
+            throw new IllegalArgumentException("hour of day must be 0-23, got " + hourOfDay);
+        }
+        if (!(distanceFromHomeKm >= 0 && Double.isFinite(distanceFromHomeKm))) {
+            throw new IllegalArgumentException("distance from home must be zero or more, got " + distanceFromHomeKm);
+        }
+        if (!(merchantRisk >= 0 && merchantRisk <= 1)) {
+            throw new IllegalArgumentException("merchant risk must be between 0 and 1, got " + merchantRisk);
+        }
+        if (txLastHour < 0) {
+            throw new IllegalArgumentException("purchases in the last hour can't be negative, got " + txLastHour);
+        }
+    }
 
     public static final String[] FEATURES = {
         "log amount", "night time", "log distance", "merchant risk", "online", "tx last hour"
