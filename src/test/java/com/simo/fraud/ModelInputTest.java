@@ -64,8 +64,8 @@ class ModelInputTest {
     @Test
     void trainingOnATransactionWithAnImpossibleAmountFailsLoudly() {
         // A negative amount becomes log1p(-50) = NaN. Before, this trained a model whose every
-        // weight was NaN, so every score was NaN and every purchase was approved. Whether the
-        // transaction itself or training rejects it, it must not get through.
+        // weight was NaN, so every score was NaN and every purchase was approved. The transaction
+        // itself now rejects it, so it never reaches training.
         List<Transaction> data = new ArrayList<>(SyntheticData.generate(2_000, 3));
         assertThrows(IllegalArgumentException.class, () -> {
             data.set(10, new Transaction(-50, 12, 2, 0.2, false, 0, false));
