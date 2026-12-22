@@ -1,0 +1,82 @@
+package com.simo.fraud;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class TransactionCsvTest {
+
+    private static List<Transaction> read(String csv) throws IOException {
+        return TransactionCsv.read(new StringReader(csv));
+    }
+
+    private static void assertRejected(String csv, String message) {
+        IOException e = assertThrows(IOException.class, () -> read(csv));
+        assertTrue(e.getMessage().contains(message), e.getMessage());
+    }
+
+    @Test
+    void readsLabelledRows() throws IOException {
+        List<Transaction> t = read("""
+                amount,hour,distance_km,merchant_risk,online,tx_last_hour,fraud
+                18.40,13,3,0.15,false,0,false
+                940,3,820,0.8,yes,4,1
+                """);
+        assertEquals(List.of(
+                new Transaction(18.40, 13, 3, 0.15, false, 0, false),
+                new Transaction(940, 3, 820, 0.8, true, 4, true)), t);
+    }
+
+    @Test
+    void columnsCanComeInAnyOrderWithExtrasAndNoLabel() throws IOException {
+        List<Transaction> t = read("""
+                ID,Online,Amount,TX_LAST_HOUR,Hour,Merchant_Risk,Distance_KM
+                a1, 0 , 25.5 ,2,22,0.3,12
+
+                a2,1,7,0,9,0.1,0
+                """);
+        assertEquals(2, t.size());
+        assertEquals(new Transaction(25.5, 22, 12, 0.3, false, 2, false), t.get(0));
+        assertEquals(new Transaction(7, 9, 0, 0.1, true, 0, false), t.get(1));
+    }
+
+    @Test
+    void headerProblemsAreNamed() {
+        assertRejected("", "empty");
+        assertRejected("amount,hour,distance_km,merchant_risk,online\n", "missing column 'tx_last_hour'");
+        assertRejected("amount,amount,hour,distance_km,merchant_risk,online,tx_last_hour\n", "'amount' appears twice");
+    }
+
+    @Test
+    void badRowsGiveLineAndColumn() {
+        String header = "amount,hour,distance_km,merchant_risk,online,tx_last_hour\n";
+        assertRejected(header + "10,12,1,0.2,no,0\n10,12,1,0.2,no\n", "line 3: expected 6 values, got 5");
+        assertRejected(header + "ten,12,1,0.2,no,0\n", "line 2: amount should be a number, got 'ten'");
+        assertRejected(header + "10,12.5,1,0.2,no,0\n", "line 2: hour should be a whole number");
+        assertRejected(header + "10,12,1,0.2,maybe,0\n", "line 2: online should be true/false");
+        // Values Transaction itself refuses are reported with the line they came from.
+        assertRejected(header + "-50,12,1,0.2,no,0\n", "line 2: amount must be zero or more");
+        assertRejected(header + "10,24,1,0.2,no,0\n", "line 2: hour of day must be 0-23");
+    }
+
+    @Test
+    void readsAFileWithAByteOrderMarkAndScoresIt(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("transactions.csv");
+        Files.writeString(file, "\uFEFFamount,hour,distance_km,merchant_risk,online,tx_last_hour,fraud\n"
+                + "940,3,820,0.8,true,4,true\n", StandardCharsets.UTF_8);
+        List<Transaction> t = TransactionCsv.read(file);
+        assertEquals(1, t.size());
+        FraudDetector d = FraudDetector.train(SyntheticData.generate(4_000, 2), 2);
+        assertFalse(Double.isNaN(d.score(t.get(0))));
+    }
+}
