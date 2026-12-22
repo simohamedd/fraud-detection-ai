@@ -101,7 +101,10 @@ public class FraudDetector {
         double[] weights = values(p, "weights", n);
         double bias = value(p, "bias");
         double threshold = value(p, "threshold");
-        if (threshold < 0 || threshold > 1) {
+        // calibrateForAlertRate sets the threshold one step above 1 when even scores of exactly 1
+        // would go over the budget, so nothing is flagged. That is the detector's own output and
+        // has to load back; anything further out of range is still a damaged file.
+        if (threshold < 0 || threshold > Math.nextUp(1.0)) {
             throw new IOException("Model file has a threshold outside 0-1: " + threshold);
         }
         FraudDetector d = new FraudDetector(StandardScaler.of(mean, std), LogisticRegression.fromWeights(weights, bias));
