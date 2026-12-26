@@ -52,6 +52,12 @@ mvn -q compile exec:java
 ```
 Prints the test results, the weight the model gives each signal, and scores two example purchases.
 
+The demo saves its model to `fraud-model.properties`. To score your own transactions with it (in the CSV format above):
+```bash
+mvn -q compile exec:java -Dexec.args="score fraud-model.properties purchases.csv"
+```
+This prints how many were flagged and then each flagged one in review-queue order (highest expected loss first), with its row in the file, amount, risk, expected loss and the signal that raised its risk most. A missing file or a bad row prints the problem and exits with status 1.
+
 ## Test
 ```bash
 mvn test

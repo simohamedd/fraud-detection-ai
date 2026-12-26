@@ -1,11 +1,34 @@
 package com.simo.fraud;
 
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.file.Path;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
-/** Trains the fraud model on synthetic data and reports how well it does. Run with: mvn -q compile exec:java */
+/**
+ * Trains the fraud model on synthetic data and reports how well it does. Run with: mvn -q compile exec:java
+ *
+ * <p>With the arguments {@code score <model file> <csv file>} it instead loads a saved model and
+ * prints the transactions in the CSV that it flags, in review order.
+ */
 public class FraudApp {
 
-    public static void main(String[] args) throws java.io.IOException {
+    public static void main(String[] args) throws IOException {
+        if (args.length > 0 && args[0].equals("score")) {
+            if (args.length != 3) {
+                System.err.println("Usage: score <model file> <csv file>");
+                System.exit(2);
+            }
+            try {
+                score(Path.of(args[1]), Path.of(args[2]), System.out);
+            } catch (IOException e) {
+                System.err.println("Can't score " + args[2] + ": " + e.getMessage());
+                System.exit(1);
+            }
+            return;
+        }
         List<Transaction> all = SyntheticData.generate(30_000, 7);
         List<Transaction> train = all.subList(0, 18_000);
         List<Transaction> validation = all.subList(18_000, 24_000);
@@ -102,7 +125,7 @@ public class FraudApp {
             System.out.printf("  %-15s %.3f%n", imp.feature(), imp.drop());
         }
 
-        java.nio.file.Path saved = java.nio.file.Path.of("fraud-model.properties");
+        Path saved = Path.of("fraud-model.properties");
         detector.save(saved);
         detector = FraudDetector.load(saved);
         System.out.println("\nDo the risk percentages hold up? Test purchases grouped by predicted risk:");
@@ -116,6 +139,46 @@ public class FraudApp {
         System.out.printf("%nScoring two new purchases (a typical purchase starts at %.3f%% risk):%n", 100 * detector.baselineRisk());
         show(detector, new Transaction(18.40, 13, 3, 0.15, false, 0, false), "£18.40 lunch near home");
         show(detector, new Transaction(940.00, 3, 820, 0.8, true, 4, false), "£940 online at 3am, 820 km away");
+    }
+
+    /**
+     * Loads the model saved at {@code modelFile}, scores every transaction in {@code csvFile} and
+     * prints a summary followed by the flagged ones, highest expected loss first. Each flagged line
+     * gives the transaction's row in the file (counting data rows from 1, blank lines skipped), its
+     * amount, risk, expected loss and the signal that raised its risk the most.
+     *
+     * @throws IOException if either file can't be read, the model is damaged or a CSV row is invalid
+     */
+    static void score(Path modelFile, Path csvFile, PrintStream out) throws IOException {
+        FraudDetector detector;
+        try {
+            detector = FraudDetector.load(modelFile);
+        } catch (java.nio.file.NoSuchFileException e) {
+            throw new IOException("model file " + modelFile + " not found", e);
+        }
+        List<Transaction> data;
+        try {
+            data = TransactionCsv.read(csvFile);
+        } catch (java.nio.file.NoSuchFileException e) {
+            throw new IOException("file " + csvFile + " not found", e);
+        }
+        Map<Transaction, Integer> rows = new IdentityHashMap<>();
+        for (int i = 0; i < data.size(); i++) rows.put(data.get(i), i + 1);
+
+        List<FraudDetector.Alert> queue = detector.reviewQueue(data);
+        out.printf("Scored %,d transaction%s from %s: %,d flagged at threshold %.3f (%.1f%%)%n",
+                data.size(), data.size() == 1 ? "" : "s", csvFile.getFileName(), queue.size(), detector.threshold(),
+                data.isEmpty() ? 0.0 : 100.0 * queue.size() / data.size());
+        if (queue.isEmpty()) return;
+        out.printf("%n  %5s  %10s  %6s  %13s  %s%n", "row", "amount", "risk", "expected loss", "main reason");
+        for (FraudDetector.Alert a : queue) {
+            String reason = detector.explain(a.transaction()).stream()
+                    .filter(c -> c.logOdds() > 0)
+                    .map(FraudDetector.Contribution::feature)
+                    .findFirst().orElse("-");
+            out.printf("  %5d  %,10.2f  %5.1f%%  %,13.2f  %s%n",
+                    rows.get(a.transaction()), a.transaction().amount(), 100 * a.risk(), a.expectedLoss(), reason);
+        }
     }
 
     private static double fraudValue(List<FraudDetector.Alert> alerts, int n) {
