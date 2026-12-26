@@ -21,7 +21,9 @@ import java.util.Map;
  * {@code fraud}. Without a {@code fraud} column every transaction is read as genuine, which is
  * fine for scoring unlabelled traffic but not for training. Extra columns (an id, a timestamp)
  * are ignored. {@code online} and {@code fraud} accept true/false, yes/no or 1/0. Blank lines
- * are skipped. Values are split on commas, so fields can't contain quoted commas.
+ * are skipped. Any field may be wrapped in double quotes, as spreadsheet and bank exports often
+ * do; a quoted field can contain commas, and {@code ""} inside it stands for one quote. A quoted
+ * field can't span lines.
  */
 public final class TransactionCsv {
 
@@ -43,7 +45,7 @@ public final class TransactionCsv {
         String header = in.readLine();
         if (header == null) throw new IOException("CSV is empty: expected a header line");
         if (header.startsWith("\uFEFF")) header = header.substring(1);
-        String[] names = header.split(",", -1);
+        String[] names = split(header, 1);
         Map<String, Integer> col = new HashMap<>();
         for (int i = 0; i < names.length; i++) {
             String name = names[i].trim().toLowerCase(Locale.ROOT);
@@ -60,7 +62,7 @@ public final class TransactionCsv {
         while ((line = in.readLine()) != null) {
             lineNo++;
             if (line.isBlank()) continue;
-            String[] f = line.split(",", -1);
+            String[] f = split(line, lineNo);
             if (f.length != names.length) {
                 throw new IOException("line " + lineNo + ": expected " + names.length + " values, got " + f.length);
             }
@@ -79,6 +81,51 @@ public final class TransactionCsv {
             }
         }
         return out;
+    }
+
+    /**
+     * Splits one line into fields. A field that starts with a double quote (after any spaces) runs
+     * to the matching closing quote, so it may contain commas, and {@code ""} inside it is a
+     * literal quote. Unquoted fields are returned as they are; callers trim them.
+     *
+     * @throws IOException if a quote is never closed or is followed by anything but a comma
+     */
+    static String[] split(String line, int lineNo) throws IOException {
+        List<String> fields = new ArrayList<>();
+        int i = 0, n = line.length();
+        while (true) {
+            int start = i;
+            while (i < n && (line.charAt(i) == ' ' || line.charAt(i) == '\t')) i++;
+            if (i < n && line.charAt(i) == '"') {
+                StringBuilder value = new StringBuilder();
+                i++;
+                while (true) {
+                    if (i >= n) {
+                        throw new IOException("line " + lineNo + ": quoted value in column " + (fields.size() + 1) + " is never closed");
+                    }
+                    char c = line.charAt(i++);
+                    if (c != '"') {
+                        value.append(c);
+                    } else if (i < n && line.charAt(i) == '"') {
+                        value.append('"');
+                        i++;
+                    } else {
+                        break;
+                    }
+                }
+                while (i < n && (line.charAt(i) == ' ' || line.charAt(i) == '\t')) i++;
+                if (i < n && line.charAt(i) != ',') {
+                    throw new IOException("line " + lineNo + ": unexpected text after the closing quote in column " + (fields.size() + 1));
+                }
+                fields.add(value.toString());
+            } else {
+                int comma = line.indexOf(',', start);
+                i = comma < 0 ? n : comma;
+                fields.add(line.substring(start, i));
+            }
+            if (i >= n) return fields.toArray(new String[0]);
+            i++; // skip the comma
+        }
     }
 
     private record Row(String[] fields, Map<String, Integer> col, int lineNo) {

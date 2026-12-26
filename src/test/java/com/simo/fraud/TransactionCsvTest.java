@@ -1,5 +1,6 @@
 package com.simo.fraud;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -67,6 +68,34 @@ class TransactionCsvTest {
         // Values Transaction itself refuses are reported with the line they came from.
         assertRejected(header + "-50,12,1,0.2,no,0\n", "line 2: amount must be zero or more");
         assertRejected(header + "10,24,1,0.2,no,0\n", "line 2: hour of day must be 0-23");
+    }
+
+    @Test
+    void readsQuotedFieldsWithCommasAndEscapedQuotes() throws IOException {
+        List<Transaction> t = read("""
+                "merchant","amount","hour","distance_km","merchant_risk","online","tx_last_hour","fraud"
+                "Smith, Jones & Co","1250.00","13","3","0.15","false","0","false"
+                "The ""Corner"" Shop", "18.40" ,9,0,0.1,"yes",1,no
+                "",7,9,0,0.1,1,0,0
+                """);
+        assertEquals(List.of(
+                new Transaction(1250, 13, 3, 0.15, false, 0, false),
+                new Transaction(18.40, 9, 0, 0.1, true, 1, false),
+                new Transaction(7, 9, 0, 0.1, true, 0, false)), t);
+    }
+
+    @Test
+    void splitKeepsEmptyFieldsAndUnquotedText() throws IOException {
+        assertArrayEquals(new String[] {"a", "", "b c", ""}, TransactionCsv.split("a,,b c,", 1));
+        assertArrayEquals(new String[] {"x,y", "say \"hi\"", ""}, TransactionCsv.split("\"x,y\",\"say \"\"hi\"\"\",\"\"", 1));
+        assertArrayEquals(new String[] {""}, TransactionCsv.split("", 1));
+    }
+
+    @Test
+    void badQuotingIsReportedWithItsLine() {
+        String header = "amount,hour,distance_km,merchant_risk,online,tx_last_hour\n";
+        assertRejected(header + "\"10,12,1,0.2,no,0\n", "line 2: quoted value in column 1 is never closed");
+        assertRejected(header + "10,\"12\"x,1,0.2,no,0\n", "line 2: unexpected text after the closing quote in column 2");
     }
 
     @Test
