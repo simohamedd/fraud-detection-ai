@@ -1,0 +1,86 @@
+package com.simo.fraud;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class ScoreCommandTest {
+
+    private static final String HEADER = "id,amount,hour,distance_km,merchant_risk,online,tx_last_hour\n";
+
+    private static Path savedModel(Path dir) throws IOException {
+        List<Transaction> data = SyntheticData.generate(12_000, 3);
+        FraudDetector d = FraudDetector.train(data.subList(0, 8_000), 3);
+        d.calibrate(data.subList(8_000, 12_000));
+        Path model = dir.resolve("model.properties");
+        d.save(model);
+        return model;
+    }
+
+    private static String score(Path model, Path csv) throws IOException {
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        FraudApp.score(model, csv, new PrintStream(buf, true, StandardCharsets.UTF_8));
+        return buf.toString(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void printsFlaggedRowsByExpectedLoss(@TempDir Path dir) throws IOException {
+        Path model = savedModel(dir);
+        Path csv = dir.resolve("purchases.csv");
+        Files.writeString(csv, HEADER
+                + "a,18.40,13,3,0.15,false,0\n"
+                + "b,250,2,600,0.8,true,3\n"
+                + "c,12,14,2,0.2,false,0\n"
+                + "d,1900,3,820,0.8,true,4\n");
+        String out = score(model, csv);
+        assertTrue(out.startsWith("Scored 4 transactions from purchases.csv: 2 flagged"), out);
+        List<String> rows = out.lines().filter(l -> l.matches("\\s+\\d+\\s.*")).toList();
+        assertEquals(2, rows.size(), out);
+        // The £1,900 purchase stands to lose more, so it comes first even though both are risky.
+        assertTrue(rows.get(0).trim().startsWith("4 "), rows.get(0));
+        assertTrue(rows.get(0).contains("1,900.00"), rows.get(0));
+        assertTrue(rows.get(1).trim().startsWith("2 "), rows.get(1));
+    }
+
+    @Test
+    void identicalRowsKeepTheirOwnRowNumbers(@TempDir Path dir) throws IOException {
+        Path model = savedModel(dir);
+        Path csv = dir.resolve("purchases.csv");
+        String risky = "x,1900,3,820,0.8,true,4\n";
+        Files.writeString(csv, HEADER + risky + "y,12,14,2,0.2,false,0\n" + risky);
+        List<String> rows = score(model, csv).lines().filter(l -> l.matches("\\s+\\d+\\s.*")).toList();
+        assertEquals(List.of("1", "3"), rows.stream().map(l -> l.trim().split("\\s+")[0]).toList());
+    }
+
+    @Test
+    void reportsNothingFlaggedWithoutATable(@TempDir Path dir) throws IOException {
+        Path model = savedModel(dir);
+        Path csv = dir.resolve("quiet.csv");
+        Files.writeString(csv, HEADER + "a,18.40,13,3,0.15,false,0\n");
+        assertEquals("Scored 1 transaction from quiet.csv: 0 flagged", score(model, csv).lines().findFirst().orElseThrow().split(" at ")[0]);
+        assertEquals(1, score(model, csv).lines().count());
+    }
+
+    @Test
+    void missingFilesAndBadRowsAreReportedPlainly(@TempDir Path dir) throws IOException {
+        Path model = savedModel(dir);
+        Path csv = dir.resolve("bad.csv");
+        Files.writeString(csv, HEADER + "a,10,24,1,0.2,no,0\n");
+        IOException e = assertThrows(IOException.class, () -> score(model, csv));
+        assertTrue(e.getMessage().contains("line 2: hour of day must be 0-23"), e.getMessage());
+        e = assertThrows(IOException.class, () -> score(dir.resolve("nope.properties"), csv));
+        assertTrue(e.getMessage().contains("model file") && e.getMessage().contains("not found"), e.getMessage());
+        e = assertThrows(IOException.class, () -> score(model, dir.resolve("nope.csv")));
+        assertTrue(e.getMessage().contains("nope.csv not found"), e.getMessage());
+    }
+}
