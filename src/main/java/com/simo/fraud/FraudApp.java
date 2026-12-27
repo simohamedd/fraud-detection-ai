@@ -144,8 +144,10 @@ public class FraudApp {
     /**
      * Loads the model saved at {@code modelFile}, scores every transaction in {@code csvFile} and
      * prints a summary followed by the flagged ones, highest expected loss first. Each flagged line
-     * gives the transaction's row in the file (counting data rows from 1, blank lines skipped), its
-     * amount, risk, expected loss and the signal that raised its risk the most.
+     * gives the transaction's line in the file (the header is line 1, as in error messages and a
+     * spreadsheet's row numbers), its amount, risk, expected loss and the signal that raised its
+     * risk the most. If the file has a {@code fraud} column, the summary also says how many of the
+     * known frauds were caught and how many alerts were false alarms.
      *
      * @throws IOException if either file can't be read, the model is damaged or a CSV row is invalid
      */
@@ -156,29 +158,45 @@ public class FraudApp {
         } catch (java.nio.file.NoSuchFileException e) {
             throw new IOException("model file " + modelFile + " not found", e);
         }
-        List<Transaction> data;
+        TransactionCsv.Rows rows;
         try {
-            data = TransactionCsv.read(csvFile);
+            rows = TransactionCsv.readRows(csvFile);
         } catch (java.nio.file.NoSuchFileException e) {
             throw new IOException("file " + csvFile + " not found", e);
         }
-        Map<Transaction, Integer> rows = new IdentityHashMap<>();
-        for (int i = 0; i < data.size(); i++) rows.put(data.get(i), i + 1);
+        List<Transaction> data = rows.transactions();
+        Map<Transaction, Integer> lineOf = new IdentityHashMap<>();
+        for (int i = 0; i < data.size(); i++) lineOf.put(data.get(i), rows.lines().get(i));
 
         List<FraudDetector.Alert> queue = detector.reviewQueue(data);
         out.printf("Scored %,d transaction%s from %s: %,d flagged at threshold %.3f (%.1f%%)%n",
                 data.size(), data.size() == 1 ? "" : "s", csvFile.getFileName(), queue.size(), detector.threshold(),
                 data.isEmpty() ? 0.0 : 100.0 * queue.size() / data.size());
+        if (rows.labelled() && !data.isEmpty()) {
+            Metrics.Confusion c = Metrics.confusion(detector.scores(data), FraudDetector.labels(data), detector.threshold());
+            int known = c.truePositives() + c.falseNegatives();
+            if (known == 0) {
+                out.printf("The fraud column marks none of them as fraud, so every alert (%,d) is a false alarm%n", queue.size());
+            } else {
+                out.printf("Of %s, caught %,d (%.1f%%) and missed %,d; false alarms: %,d of %s%n",
+                        plural(known, "known fraud"), c.truePositives(), 100 * c.recall(), c.falseNegatives(),
+                        c.falsePositives(), plural(queue.size(), "alert"));
+            }
+        }
         if (queue.isEmpty()) return;
-        out.printf("%n  %5s  %10s  %6s  %13s  %s%n", "row", "amount", "risk", "expected loss", "main reason");
+        out.printf("%n  %5s  %10s  %6s  %13s  %s%n", "line", "amount", "risk", "expected loss", "main reason");
         for (FraudDetector.Alert a : queue) {
             String reason = detector.explain(a.transaction()).stream()
                     .filter(c -> c.logOdds() > 0)
                     .map(FraudDetector.Contribution::feature)
                     .findFirst().orElse("-");
             out.printf("  %5d  %,10.2f  %5.1f%%  %,13.2f  %s%n",
-                    rows.get(a.transaction()), a.transaction().amount(), 100 * a.risk(), a.expectedLoss(), reason);
+                    lineOf.get(a.transaction()), a.transaction().amount(), 100 * a.risk(), a.expectedLoss(), reason);
         }
+    }
+
+    private static String plural(int n, String word) {
+        return String.format("%,d %s%s", n, word, n == 1 ? "" : "s");
     }
 
     private static double fraudValue(List<FraudDetector.Alert> alerts, int n) {

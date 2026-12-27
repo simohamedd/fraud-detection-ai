@@ -34,13 +34,36 @@ public final class TransactionCsv {
 
     /** @throws IOException if the file can't be read or a line is malformed (the message gives the line and column) */
     public static List<Transaction> read(Path file) throws IOException {
-        try (Reader r = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            return read(r);
-        }
+        return readRows(file).transactions();
     }
 
     /** @throws IOException if the input can't be read or a line is malformed (the message gives the line and column) */
     public static List<Transaction> read(Reader input) throws IOException {
+        return readRows(input).transactions();
+    }
+
+    /**
+     * What was read from a file: the transactions, the line each one came from (counting the
+     * header as line 1, the same numbering as error messages and a spreadsheet's row numbers), and
+     * whether the file had a {@code fraud} column, so callers can tell real labels from the
+     * all-genuine default.
+     */
+    public record Rows(List<Transaction> transactions, List<Integer> lines, boolean labelled) {
+        public Rows {
+            transactions = List.copyOf(transactions);
+            lines = List.copyOf(lines);
+        }
+    }
+
+    /** Like {@link #read(Path)}, but also gives each transaction's line and whether the file is labelled. */
+    public static Rows readRows(Path file) throws IOException {
+        try (Reader r = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            return readRows(r);
+        }
+    }
+
+    /** Like {@link #read(Reader)}, but also gives each transaction's line and whether the input is labelled. */
+    public static Rows readRows(Reader input) throws IOException {
         BufferedReader in = new BufferedReader(input);
         String header = in.readLine();
         if (header == null) throw new IOException("CSV is empty: expected a header line");
@@ -57,6 +80,7 @@ public final class TransactionCsv {
         Integer fraudCol = col.get("fraud");
 
         List<Transaction> out = new ArrayList<>();
+        List<Integer> lines = new ArrayList<>();
         String line;
         int lineNo = 1;
         while ((line = in.readLine()) != null) {
@@ -76,11 +100,12 @@ public final class TransactionCsv {
                         row.flag("online"),
                         row.integer("tx_last_hour"),
                         fraudCol != null && row.flag("fraud")));
+                lines.add(lineNo);
             } catch (IllegalArgumentException e) {
                 throw new IOException("line " + lineNo + ": " + e.getMessage(), e);
             }
         }
-        return out;
+        return new Rows(out, lines, fraudCol != null);
     }
 
     /**

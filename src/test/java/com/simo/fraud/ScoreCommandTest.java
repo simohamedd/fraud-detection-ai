@@ -47,19 +47,46 @@ class ScoreCommandTest {
         List<String> rows = out.lines().filter(l -> l.matches("\\s+\\d+\\s.*")).toList();
         assertEquals(2, rows.size(), out);
         // The £1,900 purchase stands to lose more, so it comes first even though both are risky.
-        assertTrue(rows.get(0).trim().startsWith("4 "), rows.get(0));
+        // Line numbers count the header as line 1, as error messages and spreadsheets do.
+        assertTrue(rows.get(0).trim().startsWith("5 "), rows.get(0));
         assertTrue(rows.get(0).contains("1,900.00"), rows.get(0));
-        assertTrue(rows.get(1).trim().startsWith("2 "), rows.get(1));
+        assertTrue(rows.get(1).trim().startsWith("3 "), rows.get(1));
+        // Without a fraud column there is nothing to check the alerts against.
+        assertTrue(out.lines().noneMatch(l -> l.contains("known fraud")), out);
     }
 
     @Test
-    void identicalRowsKeepTheirOwnRowNumbers(@TempDir Path dir) throws IOException {
+    void identicalRowsKeepTheirOwnLineNumbersPastBlankLines(@TempDir Path dir) throws IOException {
         Path model = savedModel(dir);
         Path csv = dir.resolve("purchases.csv");
         String risky = "x,1900,3,820,0.8,true,4\n";
-        Files.writeString(csv, HEADER + risky + "y,12,14,2,0.2,false,0\n" + risky);
+        Files.writeString(csv, HEADER + risky + "\ny,12,14,2,0.2,false,0\n\n" + risky);
         List<String> rows = score(model, csv).lines().filter(l -> l.matches("\\s+\\d+\\s.*")).toList();
-        assertEquals(List.of("1", "3"), rows.stream().map(l -> l.trim().split("\\s+")[0]).toList());
+        assertEquals(List.of("2", "6"), rows.stream().map(l -> l.trim().split("\\s+")[0]).toList());
+    }
+
+    @Test
+    void labelledFilesReportCaughtAndMissedFraud(@TempDir Path dir) throws IOException {
+        Path model = savedModel(dir);
+        Path csv = dir.resolve("confirmed.csv");
+        Files.writeString(csv, "amount,hour,distance_km,merchant_risk,online,tx_last_hour,fraud\n"
+                + "1900,3,820,0.8,true,4,yes\n"   // fraud, flagged
+                + "250,2,600,0.8,true,3,no\n"     // genuine, flagged
+                + "12,14,2,0.2,false,0,yes\n"     // fraud the model can't see
+                + "18.40,13,3,0.15,false,0,no\n");
+        String summary = score(model, csv).lines().skip(1).findFirst().orElseThrow();
+        assertEquals("Of 2 known frauds, caught 1 (50.0%) and missed 1; false alarms: 1 of 2 alerts", summary);
+    }
+
+    @Test
+    void labelledFileWithNoFraudCallsEveryAlertFalse(@TempDir Path dir) throws IOException {
+        Path model = savedModel(dir);
+        Path csv = dir.resolve("clean.csv");
+        Files.writeString(csv, "amount,hour,distance_km,merchant_risk,online,tx_last_hour,fraud\n"
+                + "1900,3,820,0.8,true,4,0\n"
+                + "12,14,2,0.2,false,0,0\n");
+        String summary = score(model, csv).lines().skip(1).findFirst().orElseThrow();
+        assertEquals("The fraud column marks none of them as fraud, so every alert (1) is a false alarm", summary);
     }
 
     @Test

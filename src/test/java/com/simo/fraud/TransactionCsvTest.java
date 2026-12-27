@@ -52,6 +52,21 @@ class TransactionCsvTest {
     }
 
     @Test
+    void readRowsGivesFileLinesAndWhetherThereAreLabels() throws IOException {
+        TransactionCsv.Rows rows = TransactionCsv.readRows(new StringReader("""
+                amount,hour,distance_km,merchant_risk,online,tx_last_hour
+
+                25,22,12,0.3,0,2
+                7,9,0,0.1,1,0
+                """));
+        assertEquals(2, rows.transactions().size());
+        assertEquals(List.of(3, 4), rows.lines());
+        assertFalse(rows.labelled());
+        assertTrue(TransactionCsv.readRows(new StringReader(
+                "amount,hour,distance_km,merchant_risk,online,tx_last_hour,fraud\n")).labelled());
+    }
+
+    @Test
     void headerProblemsAreNamed() {
         assertRejected("", "empty");
         assertRejected("amount,hour,distance_km,merchant_risk,online\n", "missing column 'tx_last_hour'");
