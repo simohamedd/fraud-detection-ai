@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Reads transactions from a CSV file, so the detector can be trained on or score real exported
@@ -24,8 +25,17 @@ import java.util.Map;
  * are skipped. Any field may be wrapped in double quotes, as spreadsheet and bank exports often
  * do; a quoted field can contain commas, and {@code ""} inside it stands for one quote. A quoted
  * field can't span lines.
+ *
+ * <p>Decimal columns take an optional sign, an optional exponent and, as exports often write
+ * amounts, thousands separators in groups of three ({@code "1,250.00"}; the field has to be quoted
+ * for the comma to survive). Anything else {@code Double.parseDouble} would accept, such as
+ * {@code 12f}, hex or {@code NaN}, is rejected as not a number.
  */
 public final class TransactionCsv {
+
+    /** A plain decimal, optionally with correctly grouped thousands separators and an exponent. */
+    private static final Pattern DECIMAL =
+            Pattern.compile("[+-]?(?:(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?");
 
     private static final String[] REQUIRED = {"amount", "hour", "distance_km", "merchant_risk", "online", "tx_last_hour"};
 
@@ -136,8 +146,9 @@ public final class TransactionCsv {
 
         double decimal(String name) throws IOException {
             String t = text(name);
+            if (!DECIMAL.matcher(t).matches()) throw bad(name, t, "a number");
             try {
-                return Double.parseDouble(t);
+                return Double.parseDouble(t.replace(",", ""));
             } catch (NumberFormatException e) {
                 throw bad(name, t, "a number");
             }

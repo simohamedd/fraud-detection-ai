@@ -85,6 +85,35 @@ class TransactionCsvTest {
     }
 
     @Test
+    void readsAmountsWithThousandsSeparators() throws IOException {
+        List<Transaction> t = read("""
+                amount,hour,distance_km,merchant_risk,online,tx_last_hour
+                "1,250.00",13,"12,400",0.15,no,0
+                "12,345,678",13,3,.5,no,0
+                +7.,13,1.5e2,0.1,no,0
+                """);
+        assertEquals(List.of(
+                new Transaction(1250, 13, 12_400, 0.15, false, 0, false),
+                new Transaction(12_345_678, 13, 3, 0.5, false, 0, false),
+                new Transaction(7, 13, 150, 0.1, false, 0, false)), t);
+    }
+
+    @Test
+    void numbersOnlyJavaWouldAcceptAreRejected() {
+        String header = "amount,hour,distance_km,merchant_risk,online,tx_last_hour\n";
+        assertRejected(header + "12f,12,1,0.2,no,0\n", "line 2: amount should be a number, got '12f'");
+        assertRejected(header + "12d,12,1,0.2,no,0\n", "amount should be a number, got '12d'");
+        assertRejected(header + "0x1p4,12,1,0.2,no,0\n", "amount should be a number, got '0x1p4'");
+        assertRejected(header + "10,12,1,NaN,no,0\n", "merchant_risk should be a number, got 'NaN'");
+        assertRejected(header + "Infinity,12,1,0.2,no,0\n", "amount should be a number, got 'Infinity'");
+        // Separators have to be in groups of three, as an export writes them.
+        assertRejected(header + "\"1,25.00\",12,1,0.2,no,0\n", "amount should be a number, got '1,25.00'");
+        assertRejected(header + "\"1250,000\",12,1,0.2,no,0\n", "amount should be a number, got '1250,000'");
+        assertRejected(header + "\"1,250.000,1\",12,1,0.2,no,0\n", "amount should be a number");
+        assertRejected(header + "\"\",12,1,0.2,no,0\n", "amount should be a number, got ''");
+    }
+
+    @Test
     void splitKeepsEmptyFieldsAndUnquotedText() throws IOException {
         assertArrayEquals(new String[] {"a", "", "b c", ""}, TransactionCsv.split("a,,b c,", 1));
         assertArrayEquals(new String[] {"x,y", "say \"hi\"", ""}, TransactionCsv.split("\"x,y\",\"say \"\"hi\"\"\",\"\"", 1));
