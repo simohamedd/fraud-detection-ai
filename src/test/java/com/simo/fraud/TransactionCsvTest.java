@@ -129,6 +129,36 @@ class TransactionCsvTest {
     }
 
     @Test
+    void readsSemicolonFilesWithDecimalCommas() throws IOException {
+        List<Transaction> t = read("""
+                id;Amount;hour;distance_km;merchant_risk;online;tx_last_hour;fraud
+                1;18,40;13;3;0,15;false;0;no
+                2;"1.250,00";3;820,5;0,8;yes;4;1
+                """);
+        assertEquals(List.of(
+                new Transaction(18.40, 13, 3, 0.15, false, 0, false),
+                new Transaction(1250, 3, 820.5, 0.8, true, 4, true)), t);
+        // Thousands dots don't need quoting here, and a quoted field may hold semicolons.
+        assertEquals(List.of(new Transaction(12500.75, 2, 1, 0.5, true, 0, false)),
+                read("note;amount;hour;distance_km;merchant_risk;online;tx_last_hour\n\"a; b\";12.500,75;2;1;,5;1;0\n"));
+    }
+
+    @Test
+    void semicolonFilesRejectDotDecimals() {
+        // In a decimal-comma file 18.40 is neither a decimal nor a correctly grouped thousand.
+        assertRejected("amount;hour;distance_km;merchant_risk;online;tx_last_hour\n18.40;13;3;0,15;false;0\n",
+                "line 2: amount should be a number with a decimal comma, got '18.40'");
+        assertRejected("amount;hour;distance_km;merchant_risk;online;tx_last_hour\n18,40;13;3;0,15;false\n",
+                "line 2: expected 6 values, got 5");
+    }
+
+    @Test
+    void aSemicolonInsideACommaFileIsJustText() throws IOException {
+        List<Transaction> t = read("note,amount,hour,distance_km,merchant_risk,online,tx_last_hour\na;b,18.40,13,3,0.15,false,0\n");
+        assertEquals(List.of(new Transaction(18.40, 13, 3, 0.15, false, 0, false)), t);
+    }
+
+    @Test
     void splitKeepsEmptyFieldsAndUnquotedText() throws IOException {
         assertArrayEquals(new String[] {"a", "", "b c", ""}, TransactionCsv.split("a,,b c,", 1));
         assertArrayEquals(new String[] {"x,y", "say \"hi\"", ""}, TransactionCsv.split("\"x,y\",\"say \"\"hi\"\"\",\"\"", 1));

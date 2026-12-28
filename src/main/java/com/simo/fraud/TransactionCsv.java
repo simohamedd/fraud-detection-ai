@@ -30,12 +30,22 @@ import java.util.regex.Pattern;
  * amounts, thousands separators in groups of three ({@code "1,250.00"}; the field has to be quoted
  * for the comma to survive). Anything else {@code Double.parseDouble} would accept, such as
  * {@code 12f}, hex or {@code NaN}, is rejected as not a number.
+ *
+ * <p>Many European exports separate columns with {@code ;} and write numbers with a decimal comma.
+ * If the header has no comma but does have a semicolon, the whole file is read that way: fields
+ * are split on {@code ;}, a comma is the decimal point and a dot groups thousands
+ * ({@code 1.250,00}). In that mode a dot anywhere else, as in {@code 18.40}, is rejected rather
+ * than guessed at, since {@code 1.250} would mean one thing and {@code 1.25} another.
  */
 public final class TransactionCsv {
 
     /** A plain decimal, optionally with correctly grouped thousands separators and an exponent. */
     private static final Pattern DECIMAL =
             Pattern.compile("[+-]?(?:(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?");
+
+    /** The same with a decimal comma and dots between thousands, as semicolon-separated files write them. */
+    private static final Pattern DECIMAL_COMMA =
+            Pattern.compile("[+-]?(?:(?:\\d{1,3}(?:\\.\\d{3})+|\\d+)(?:,\\d*)?|,\\d+)(?:[eE][+-]?\\d+)?");
 
     private static final String[] REQUIRED = {"amount", "hour", "distance_km", "merchant_risk", "online", "tx_last_hour"};
 
@@ -79,6 +89,11 @@ public final class TransactionCsv {
         if (header == null) throw new IOException("CSV is empty: expected a header line");
         if (header.startsWith("\uFEFF")) header = header.substring(1);
         String[] names = split(header, 1);
+        char separator = ',';
+        if (names.length == 1 && header.indexOf(';') >= 0) {
+            separator = ';';
+            names = split(header, 1, ';');
+        }
         Map<String, Integer> col = new HashMap<>();
         for (int i = 0; i < names.length; i++) {
             String name = names[i].trim().toLowerCase(Locale.ROOT);
@@ -96,11 +111,11 @@ public final class TransactionCsv {
         while ((line = in.readLine()) != null) {
             lineNo++;
             if (line.isBlank()) continue;
-            String[] f = split(line, lineNo);
+            String[] f = split(line, lineNo, separator);
             if (f.length != names.length) {
                 throw new IOException("line " + lineNo + ": expected " + names.length + " values, got " + f.length);
             }
-            Row row = new Row(f, col, lineNo);
+            Row row = new Row(f, col, lineNo, separator == ';');
             try {
                 out.add(new Transaction(
                         row.decimal("amount"),
@@ -126,6 +141,11 @@ public final class TransactionCsv {
      * @throws IOException if a quote is never closed or is followed by anything but a comma
      */
     static String[] split(String line, int lineNo) throws IOException {
+        return split(line, lineNo, ',');
+    }
+
+    /** Like {@link #split(String, int)}, with {@code separator} between fields instead of a comma. */
+    static String[] split(String line, int lineNo, char separator) throws IOException {
         List<String> fields = new ArrayList<>();
         int i = 0, n = line.length();
         while (true) {
@@ -149,21 +169,21 @@ public final class TransactionCsv {
                     }
                 }
                 while (i < n && (line.charAt(i) == ' ' || line.charAt(i) == '\t')) i++;
-                if (i < n && line.charAt(i) != ',') {
+                if (i < n && line.charAt(i) != separator) {
                     throw new IOException("line " + lineNo + ": unexpected text after the closing quote in column " + (fields.size() + 1));
                 }
                 fields.add(value.toString());
             } else {
-                int comma = line.indexOf(',', start);
+                int comma = line.indexOf(separator, start);
                 i = comma < 0 ? n : comma;
                 fields.add(line.substring(start, i));
             }
             if (i >= n) return fields.toArray(new String[0]);
-            i++; // skip the comma
+            i++; // skip the separator
         }
     }
 
-    private record Row(String[] fields, Map<String, Integer> col, int lineNo) {
+    private record Row(String[] fields, Map<String, Integer> col, int lineNo, boolean decimalComma) {
 
         String text(String name) {
             return fields[col.get(name)].trim();
@@ -171,9 +191,12 @@ public final class TransactionCsv {
 
         double decimal(String name) throws IOException {
             String t = text(name);
-            if (!DECIMAL.matcher(t).matches()) throw bad(name, t, "a number");
+            if (!(decimalComma ? DECIMAL_COMMA : DECIMAL).matcher(t).matches()) {
+                throw bad(name, t, decimalComma ? "a number with a decimal comma" : "a number");
+            }
+            String plain = decimalComma ? t.replace(".", "").replace(',', '.') : t.replace(",", "");
             try {
-                return Double.parseDouble(t.replace(",", ""));
+                return Double.parseDouble(plain);
             } catch (NumberFormatException e) {
                 throw bad(name, t, "a number");
             }
