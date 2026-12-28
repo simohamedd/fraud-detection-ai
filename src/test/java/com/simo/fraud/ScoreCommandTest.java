@@ -70,14 +70,10 @@ class ScoreCommandTest {
         Path model = savedModel(dir);
         Path csv = dir.resolve("purchases.csv");
         Files.writeString(csv, HEADER
-                + "a,250,2,600,0.8,true,3
-"
-                + "b,1900,3,820,0.8,true,4
-"
-                + "c,12,14,2,0.2,false,0
-"
-                + "d,900,1,700,0.8,true,4
-");
+                + "a,250,2,600,0.8,true,3\n"
+                + "b,1900,3,820,0.8,true,4\n"
+                + "c,12,14,2,0.2,false,0\n"
+                + "d,900,1,700,0.8,true,4\n");
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
         FraudApp.score(model, csv, 1, new PrintStream(buf, true, StandardCharsets.UTF_8));
         String out = buf.toString(StandardCharsets.UTF_8);
