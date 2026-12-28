@@ -66,6 +66,41 @@ class ScoreCommandTest {
     }
 
     @Test
+    void topListsOnlyTheFirstAlertsButCountsThemAll(@TempDir Path dir) throws IOException {
+        Path model = savedModel(dir);
+        Path csv = dir.resolve("purchases.csv");
+        Files.writeString(csv, HEADER
+                + "a,250,2,600,0.8,true,3\n"
+                + "b,1900,3,820,0.8,true,4\n"
+                + "c,12,14,2,0.2,false,0\n"
+                + "d,900,1,700,0.8,true,4\n");
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        FraudApp.score(model, csv, 1, new PrintStream(buf, true, StandardCharsets.UTF_8));
+        String out = buf.toString(StandardCharsets.UTF_8);
+        assertTrue(out.startsWith("Scored 4 transactions from purchases.csv: 3 flagged"), out);
+        List<String> rows = out.lines().filter(l -> l.matches("\\s+\\d+\\s.*")).toList();
+        assertEquals(1, rows.size(), out);
+        assertTrue(rows.get(0).trim().startsWith("3 "), rows.get(0));
+        assertEquals("  ... and 2 more alerts not shown", out.lines().reduce((x, y) -> y).orElseThrow());
+
+        // A limit at or above the number of alerts lists them all, with no note.
+        buf.reset();
+        FraudApp.score(model, csv, 3, new PrintStream(buf, true, StandardCharsets.UTF_8));
+        assertEquals(score(model, csv), buf.toString(StandardCharsets.UTF_8));
+        assertThrows(IllegalArgumentException.class,
+                () -> FraudApp.score(model, csv, 0, new PrintStream(new ByteArrayOutputStream())));
+    }
+
+    @Test
+    void topMustBeAPositiveWholeNumber() {
+        assertEquals(25, FraudApp.parseTop("25"));
+        assertEquals(-1, FraudApp.parseTop("0"));
+        assertEquals(-1, FraudApp.parseTop("-3"));
+        assertEquals(-1, FraudApp.parseTop("ten"));
+        assertEquals(-1, FraudApp.parseTop("2.5"));
+    }
+
+    @Test
     void labelledFilesReportCaughtAndMissedFraud(@TempDir Path dir) throws IOException {
         Path model = savedModel(dir);
         Path csv = dir.resolve("confirmed.csv");

@@ -10,21 +10,32 @@ import java.util.Map;
 /**
  * Trains the fraud model on synthetic data and reports how well it does. Run with: mvn -q compile exec:java
  *
- * <p>With the arguments {@code score <model file> <csv file>} it instead loads a saved model and
- * prints the transactions in the CSV that it flags, in review order.
+ * <p>With the arguments {@code score [--top N] <model file> <csv file>} it instead loads a saved
+ * model and prints the transactions in the CSV that it flags, in review order; {@code --top N}
+ * lists only the first N of them.
  */
 public class FraudApp {
 
     public static void main(String[] args) throws IOException {
         if (args.length > 0 && args[0].equals("score")) {
-            if (args.length != 3) {
-                System.err.println("Usage: score <model file> <csv file>");
+            List<String> rest = List.of(args).subList(1, args.length);
+            int top = Integer.MAX_VALUE;
+            if (rest.size() >= 2 && rest.get(0).equals("--top")) {
+                top = parseTop(rest.get(1));
+                if (top < 1) {
+                    System.err.println("--top needs a whole number of 1 or more, got '" + rest.get(1) + "'");
+                    System.exit(2);
+                }
+                rest = rest.subList(2, rest.size());
+            }
+            if (rest.size() != 2) {
+                System.err.println("Usage: score [--top N] <model file> <csv file>");
                 System.exit(2);
             }
             try {
-                score(Path.of(args[1]), Path.of(args[2]), System.out);
+                score(Path.of(rest.get(0)), Path.of(rest.get(1)), top, System.out);
             } catch (IOException e) {
-                System.err.println("Can't score " + args[2] + ": " + e.getMessage());
+                System.err.println("Can't score " + rest.get(1) + ": " + e.getMessage());
                 System.exit(1);
             }
             return;
@@ -152,6 +163,17 @@ public class FraudApp {
      * @throws IOException if either file can't be read, the model is damaged or a CSV row is invalid
      */
     static void score(Path modelFile, Path csvFile, PrintStream out) throws IOException {
+        score(modelFile, csvFile, Integer.MAX_VALUE, out);
+    }
+
+    /**
+     * Like {@link #score(Path, Path, PrintStream)}, but lists only the first {@code top} alerts of
+     * the review queue and then says how many were left out. The summary still counts every alert.
+     *
+     * @throws IllegalArgumentException if {@code top} is less than 1
+     */
+    static void score(Path modelFile, Path csvFile, int top, PrintStream out) throws IOException {
+        if (top < 1) throw new IllegalArgumentException("top must be at least 1, got " + top);
         FraudDetector detector;
         try {
             detector = FraudDetector.load(modelFile);
@@ -185,13 +207,24 @@ public class FraudApp {
         }
         if (queue.isEmpty()) return;
         out.printf("%n  %5s  %10s  %6s  %13s  %s%n", "line", "amount", "risk", "expected loss", "main reason");
-        for (FraudDetector.Alert a : queue) {
+        for (FraudDetector.Alert a : queue.subList(0, Math.min(top, queue.size()))) {
             String reason = detector.explain(a.transaction()).stream()
                     .filter(c -> c.logOdds() > 0)
                     .map(FraudDetector.Contribution::feature)
                     .findFirst().orElse("-");
             out.printf("  %5d  %,10.2f  %5.1f%%  %,13.2f  %s%n",
                     lineOf.get(a.transaction()), a.transaction().amount(), 100 * a.risk(), a.expectedLoss(), reason);
+        }
+        if (queue.size() > top) out.printf("  ... and %s not shown%n", plural(queue.size() - top, "more alert"));
+    }
+
+    /** The value of {@code --top}, or -1 if it isn't a whole number of 1 or more. */
+    static int parseTop(String text) {
+        try {
+            int n = Integer.parseInt(text.trim());
+            return n >= 1 ? n : -1;
+        } catch (NumberFormatException e) {
+            return -1;
         }
     }
 
