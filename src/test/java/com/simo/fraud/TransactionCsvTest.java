@@ -86,6 +86,29 @@ class TransactionCsvTest {
     }
 
     @Test
+    void readsTheHourFromClockTimes() throws IOException {
+        List<Transaction> t = read("""
+                amount,hour,distance_km,merchant_risk,online,tx_last_hour
+                18.40,13:45,3,0.15,false,0
+                940,03:05:12,820,0.8,yes,4
+                12,0:00,2,0.2,no,0
+                30,23:59:59,5,0.3,no,1
+                """);
+        assertEquals(List.of(13, 3, 0, 23), t.stream().map(Transaction::hourOfDay).toList());
+    }
+
+    @Test
+    void rejectsClockTimesThatCantHappen() {
+        String header = "amount,hour,distance_km,merchant_risk,online,tx_last_hour\n";
+        assertRejected(header + "10,13:75,1,0.2,no,0\n", "line 2: hour should be a whole number or a 24-hour time like 13:45, got '13:75'");
+        assertRejected(header + "10,1:5,1,0.2,no,0\n", "got '1:5'");
+        assertRejected(header + "10,12:30:60,1,0.2,no,0\n", "got '12:30:60'");
+        assertRejected(header + "10,2pm,1,0.2,no,0\n", "got '2pm'");
+        // The hour itself still has to be 0-23, with the same message as a bare hour.
+        assertRejected(header + "10,24:00,1,0.2,no,0\n", "line 2: hour of day must be 0-23, got 24");
+    }
+
+    @Test
     void readsQuotedFieldsWithCommasAndEscapedQuotes() throws IOException {
         List<Transaction> t = read("""
                 "merchant","amount","hour","distance_km","merchant_risk","online","tx_last_hour","fraud"
