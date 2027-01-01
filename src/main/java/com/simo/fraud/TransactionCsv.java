@@ -22,7 +22,8 @@ import java.util.regex.Pattern;
  * {@code fraud}. Without a {@code fraud} column every transaction is read as genuine, which is
  * fine for scoring unlabelled traffic but not for training. Extra columns (an id, a timestamp)
  * are ignored. {@code online} and {@code fraud} accept true/false, yes/no or 1/0. Blank lines
- * are skipped. Any field may be wrapped in double quotes, as spreadsheet and bank exports often
+ * are skipped. {@code hour} takes a whole number or a 24-hour clock time ({@code 13:45},
+ * {@code 03:05:12}), of which only the hour is used. Any field may be wrapped in double quotes, as spreadsheet and bank exports often
  * do; a quoted field can contain commas, and {@code ""} inside it stands for one quote. A quoted
  * field can't span lines.
  *
@@ -46,6 +47,9 @@ public final class TransactionCsv {
     /** The same with a decimal comma and dots between thousands, as semicolon-separated files write them. */
     private static final Pattern DECIMAL_COMMA =
             Pattern.compile("[+-]?(?:(?:\\d{1,3}(?:\\.\\d{3})+|\\d+)(?:,\\d*)?|,\\d+)(?:[eE][+-]?\\d+)?");
+
+    /** A 24-hour clock time, {@code HH:MM} or {@code HH:MM:SS}; only the hour is kept. */
+    private static final Pattern CLOCK_TIME = Pattern.compile("(\\d{1,2}):([0-5]\\d)(?::([0-5]\\d))?");
 
     private static final String[] REQUIRED = {"amount", "hour", "distance_km", "merchant_risk", "online", "tx_last_hour"};
 
@@ -119,7 +123,7 @@ public final class TransactionCsv {
             try {
                 out.add(new Transaction(
                         row.decimal("amount"),
-                        row.integer("hour"),
+                        row.hour(),
                         row.decimal("distance_km"),
                         row.decimal("merchant_risk"),
                         row.flag("online"),
@@ -208,6 +212,22 @@ public final class TransactionCsv {
                 return Integer.parseInt(t);
             } catch (NumberFormatException e) {
                 throw bad(name, t, "a whole number");
+            }
+        }
+
+        /**
+         * The hour of the purchase: a whole number, or a 24-hour clock time such as {@code 13:45} or
+         * {@code 03:05:12}, as exports usually write it. Whether the hour is 0-23 is left to
+         * {@link Transaction}, so the message is the same either way.
+         */
+        int hour() throws IOException {
+            String t = text("hour");
+            java.util.regex.Matcher clock = CLOCK_TIME.matcher(t);
+            if (clock.matches()) return Integer.parseInt(clock.group(1));
+            try {
+                return Integer.parseInt(t);
+            } catch (NumberFormatException e) {
+                throw bad("hour", t, "a whole number or a 24-hour time like 13:45");
             }
         }
 
