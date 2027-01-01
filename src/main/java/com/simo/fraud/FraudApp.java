@@ -12,7 +12,7 @@ import java.util.Map;
  *
  * <p>With the arguments {@code score [--top N] <model file> <csv file>} it instead loads a saved
  * model and prints the transactions in the CSV that it flags, in review order; {@code --top N}
- * lists only the first N of them.
+ * lists only the first N of them, and {@code --out alerts.csv} also writes every alert to a CSV.
  */
 public class FraudApp {
 
@@ -20,20 +20,25 @@ public class FraudApp {
         if (args.length > 0 && args[0].equals("score")) {
             List<String> rest = List.of(args).subList(1, args.length);
             int top = Integer.MAX_VALUE;
-            if (rest.size() >= 2 && rest.get(0).equals("--top")) {
-                top = parseTop(rest.get(1));
-                if (top < 1) {
-                    System.err.println("--top needs a whole number of 1 or more, got '" + rest.get(1) + "'");
-                    System.exit(2);
+            Path out = null;
+            while (rest.size() >= 2 && (rest.get(0).equals("--top") || rest.get(0).equals("--out"))) {
+                if (rest.get(0).equals("--top")) {
+                    top = parseTop(rest.get(1));
+                    if (top < 1) {
+                        System.err.println("--top needs a whole number of 1 or more, got '" + rest.get(1) + "'");
+                        System.exit(2);
+                    }
+                } else {
+                    out = Path.of(rest.get(1));
                 }
                 rest = rest.subList(2, rest.size());
             }
             if (rest.size() != 2) {
-                System.err.println("Usage: score [--top N] <model file> <csv file>");
+                System.err.println("Usage: score [--top N] [--out alerts.csv] <model file> <csv file>");
                 System.exit(2);
             }
             try {
-                score(Path.of(rest.get(0)), Path.of(rest.get(1)), top, System.out);
+                score(Path.of(rest.get(0)), Path.of(rest.get(1)), top, out, System.out);
             } catch (IOException e) {
                 System.err.println("Can't score " + rest.get(1) + ": " + e.getMessage());
                 System.exit(1);
@@ -173,6 +178,20 @@ public class FraudApp {
      * @throws IllegalArgumentException if {@code top} is less than 1
      */
     static void score(Path modelFile, Path csvFile, int top, PrintStream out) throws IOException {
+        score(modelFile, csvFile, top, null, out);
+    }
+
+    /**
+     * Like {@link #score(Path, Path, int, PrintStream)}, and if {@code alertsFile} isn't null, also
+     * writes every alert (not just the first {@code top}) to it as a CSV in review-queue order, with
+     * the columns {@code line, amount, risk, expected_loss, main_reason} and, when the input has a
+     * {@code fraud} column, {@code fraud}. Numbers are written plainly, with a dot for the decimal
+     * point and no thousands separators, so a spreadsheet or another program reads them back as
+     * numbers. The file is only written once the input has been read and scored without a problem.
+     *
+     * @throws IOException if a file can't be read or written, the model is damaged or a CSV row is invalid
+     */
+    static void score(Path modelFile, Path csvFile, int top, Path alertsFile, PrintStream out) throws IOException {
         if (top < 1) throw new IllegalArgumentException("top must be at least 1, got " + top);
         FraudDetector detector;
         try {
@@ -205,17 +224,43 @@ public class FraudApp {
                         c.falsePositives(), plural(queue.size(), "alert"));
             }
         }
+        if (alertsFile != null) {
+            writeAlerts(alertsFile, detector, queue, lineOf, rows.labelled());
+            out.printf("Wrote %s to %s%n", plural(queue.size(), "alert"), alertsFile);
+        }
         if (queue.isEmpty()) return;
         out.printf("%n  %5s  %10s  %6s  %13s  %s%n", "line", "amount", "risk", "expected loss", "main reason");
         for (FraudDetector.Alert a : queue.subList(0, Math.min(top, queue.size()))) {
-            String reason = detector.explain(a.transaction()).stream()
-                    .filter(c -> c.logOdds() > 0)
-                    .map(FraudDetector.Contribution::feature)
-                    .findFirst().orElse("-");
+            String reason = mainReason(detector, a.transaction());
             out.printf("  %5d  %,10.2f  %5.1f%%  %,13.2f  %s%n",
                     lineOf.get(a.transaction()), a.transaction().amount(), 100 * a.risk(), a.expectedLoss(), reason);
         }
         if (queue.size() > top) out.printf("  ... and %s not shown%n", plural(queue.size() - top, "more alert"));
+    }
+
+    /** The signal that raised the transaction's risk the most, or "-" if none raised it. */
+    private static String mainReason(FraudDetector detector, Transaction t) {
+        return detector.explain(t).stream()
+                .filter(c -> c.logOdds() > 0)
+                .map(FraudDetector.Contribution::feature)
+                .findFirst().orElse("-");
+    }
+
+    private static void writeAlerts(Path file, FraudDetector detector, List<FraudDetector.Alert> queue,
+                                    Map<Transaction, Integer> lineOf, boolean labelled) throws IOException {
+        List<String> lines = new java.util.ArrayList<>(queue.size() + 1);
+        lines.add("line,amount,risk,expected_loss,main_reason" + (labelled ? ",fraud" : ""));
+        for (FraudDetector.Alert a : queue) {
+            Transaction t = a.transaction();
+            lines.add(String.format(java.util.Locale.ROOT, "%d,%.2f,%.4f,%.2f,%s%s",
+                    lineOf.get(t), t.amount(), a.risk(), a.expectedLoss(), mainReason(detector, t),
+                    labelled ? "," + t.fraud() : ""));
+        }
+        try {
+            java.nio.file.Files.write(file, lines, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.nio.file.NoSuchFileException e) {
+            throw new IOException("can't write alerts to " + file + ": its folder doesn't exist", e);
+        }
     }
 
     /** The value of {@code --top}, or -1 if it isn't a whole number of 1 or more. */

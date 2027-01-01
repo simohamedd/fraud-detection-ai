@@ -145,4 +145,59 @@ class ScoreCommandTest {
         e = assertThrows(IOException.class, () -> score(model, dir.resolve("nope.csv")));
         assertTrue(e.getMessage().contains("nope.csv not found"), e.getMessage());
     }
+
+    @Test
+    void outWritesEveryAlertToACsvInReviewOrder(@TempDir Path dir) throws IOException {
+        Path model = savedModel(dir);
+        Path csv = dir.resolve("confirmed.csv");
+        Files.writeString(csv, "amount,hour,distance_km,merchant_risk,online,tx_last_hour,fraud\n"
+                + "250,2,600,0.8,true,3,no\n"
+                + "1900,3,820,0.8,true,4,yes\n"
+                + "12,14,2,0.2,false,0,no\n");
+        Path alerts = dir.resolve("alerts.csv");
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        // --top shortens the printed list but the file still gets every alert.
+        FraudApp.score(model, csv, 1, alerts, new PrintStream(buf, true, StandardCharsets.UTF_8));
+        assertTrue(buf.toString(StandardCharsets.UTF_8).contains("Wrote 2 alerts to " + alerts), buf.toString(StandardCharsets.UTF_8));
+
+        List<String> lines = Files.readAllLines(alerts);
+        assertEquals("line,amount,risk,expected_loss,main_reason,fraud", lines.get(0));
+        assertEquals(3, lines.size(), lines.toString());
+        String[] first = lines.get(1).split(",");
+        assertEquals(List.of("3", "1900.00"), List.of(first[0], first[1]));
+        assertEquals("true", first[5]);
+        assertEquals("2", lines.get(2).split(",")[0]);
+        assertEquals("false", lines.get(2).split(",")[5]);
+        // Risk and expected loss are plain numbers that agree with each other.
+        double risk = Double.parseDouble(first[2]);
+        assertTrue(risk > 0 && risk <= 1, first[2]);
+        assertEquals(1900 * risk, Double.parseDouble(first[3]), 1900 * 0.0001);
+    }
+
+    @Test
+    void outLeavesOffTheFraudColumnForUnlabelledFilesAndWritesAHeaderWhenNothingIsFlagged(@TempDir Path dir) throws IOException {
+        Path model = savedModel(dir);
+        Path csv = dir.resolve("quiet.csv");
+        Files.writeString(csv, HEADER + "a,18.40,13,3,0.15,false,0\n");
+        Path alerts = dir.resolve("alerts.csv");
+        FraudApp.score(model, csv, Integer.MAX_VALUE, alerts, new PrintStream(new ByteArrayOutputStream()));
+        assertEquals(List.of("line,amount,risk,expected_loss,main_reason"), Files.readAllLines(alerts));
+    }
+
+    @Test
+    void outIsNotWrittenWhenTheInputIsBad(@TempDir Path dir) throws IOException {
+        Path model = savedModel(dir);
+        Path csv = dir.resolve("bad.csv");
+        Files.writeString(csv, HEADER + "a,10,24,1,0.2,no,0\n");
+        Path alerts = dir.resolve("alerts.csv");
+        assertThrows(IOException.class,
+                () -> FraudApp.score(model, csv, Integer.MAX_VALUE, alerts, new PrintStream(new ByteArrayOutputStream())));
+        assertTrue(Files.notExists(alerts));
+
+        Path good = dir.resolve("good.csv");
+        Files.writeString(good, HEADER + "a,18.40,13,3,0.15,false,0\n");
+        IOException e = assertThrows(IOException.class, () -> FraudApp.score(model, good, Integer.MAX_VALUE,
+                dir.resolve("missing").resolve("alerts.csv"), new PrintStream(new ByteArrayOutputStream())));
+        assertTrue(e.getMessage().contains("its folder doesn't exist"), e.getMessage());
+    }
 }
