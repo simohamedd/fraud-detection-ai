@@ -1,6 +1,7 @@
 package com.simo.fraud;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -199,5 +200,32 @@ class ScoreCommandTest {
         IOException e = assertThrows(IOException.class, () -> FraudApp.score(model, good, Integer.MAX_VALUE,
                 dir.resolve("missing").resolve("alerts.csv"), new PrintStream(new ByteArrayOutputStream())));
         assertTrue(e.getMessage().contains("its folder doesn't exist"), e.getMessage());
+    }
+
+    @Test
+    void outRefusesToOverwriteTheInputOrTheModel(@TempDir Path dir) throws IOException {
+        Path model = savedModel(dir);
+        Path csv = dir.resolve("purchases.csv");
+        String rows = HEADER + "b,1900,3,820,0.8,true,4\n";
+        Files.writeString(csv, rows);
+        String modelText = Files.readString(model);
+        PrintStream quiet = new PrintStream(new ByteArrayOutputStream());
+
+        // The same file spelled differently is still caught.
+        Path sameCsv = dir.resolve(".").resolve("purchases.csv");
+        IOException e = assertThrows(IOException.class, () -> FraudApp.score(model, csv, Integer.MAX_VALUE, sameCsv, quiet));
+        assertTrue(e.getMessage().contains("is the file being scored"), e.getMessage());
+        e = assertThrows(IOException.class, () -> FraudApp.score(model, csv, Integer.MAX_VALUE, model, quiet));
+        assertTrue(e.getMessage().contains("is the model file"), e.getMessage());
+
+        // Both files are left exactly as they were.
+        assertEquals(rows, Files.readString(csv));
+        assertEquals(modelText, Files.readString(model));
+    }
+
+    @Test
+    void sameFileComparesPathsThatDoNotExistYetAsWritten(@TempDir Path dir) throws IOException {
+        assertTrue(FraudApp.sameFile(dir.resolve("a.csv"), dir.resolve("x").resolve("..").resolve("a.csv")));
+        assertFalse(FraudApp.sameFile(dir.resolve("a.csv"), dir.resolve("b.csv")));
     }
 }
