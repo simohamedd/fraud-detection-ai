@@ -54,7 +54,13 @@ mvn -q compile exec:java
 ```
 Prints the test results, the weight the model gives each signal, and scores two example purchases.
 
-The demo saves its model to `fraud-model.properties`. To score your own transactions with it (in the CSV format above):
+To train on your own labelled transactions instead (the CSV format above, with a `fraud` column):
+```bash
+mvn -q compile exec:java -Dexec.args="train history.csv my-model.properties"
+```
+A quarter of the frauds and a quarter of the genuine purchases are held out, so both parts keep the file's fraud rate. The held-out part decides when training stops (early stopping, as above) and where the F1 threshold goes, and the command prints the average precision, precision and recall it gets there, then saves the model for `score`. The split is seeded, so the same file always gives the same model. A file without a `fraud` column, or with fewer than two frauds or two genuine purchases, is refused with a message rather than trained on, and nothing is saved.
+
+The demo saves its model to `fraud-model.properties`. To score your own transactions with it, or with one from `train` (in the CSV format above):
 ```bash
 mvn -q compile exec:java -Dexec.args="score fraud-model.properties purchases.csv"
 ```

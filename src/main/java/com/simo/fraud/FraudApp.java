@@ -3,9 +3,12 @@ package com.simo.fraud;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 
 /**
  * Trains the fraud model on synthetic data and reports how well it does. Run with: mvn -q compile exec:java
@@ -13,10 +16,26 @@ import java.util.Map;
  * <p>With the arguments {@code score [--top N] <model file> <csv file>} it instead loads a saved
  * model and prints the transactions in the CSV that it flags, in review order; {@code --top N}
  * lists only the first N of them, and {@code --out alerts.csv} also writes every alert to a CSV.
+ *
+ * <p>With {@code train <labelled csv> <model file>} it trains a model on your own labelled
+ * transactions and saves it for the {@code score} command.
  */
 public class FraudApp {
 
     public static void main(String[] args) throws IOException {
+        if (args.length > 0 && args[0].equals("train")) {
+            if (args.length != 3) {
+                System.err.println("Usage: train <labelled csv> <model file>");
+                System.exit(2);
+            }
+            try {
+                train(Path.of(args[1]), Path.of(args[2]), 7, System.out);
+            } catch (IOException e) {
+                System.err.println("Can't train on " + args[1] + ": " + e.getMessage());
+                System.exit(1);
+            }
+            return;
+        }
         if (args.length > 0 && args[0].equals("score")) {
             List<String> rest = List.of(args).subList(1, args.length);
             int top = Integer.MAX_VALUE;
@@ -236,6 +255,70 @@ public class FraudApp {
                     lineOf.get(a.transaction()), a.transaction().amount(), 100 * a.risk(), a.expectedLoss(), reason);
         }
         if (queue.size() > top) out.printf("  ... and %s not shown%n", plural(queue.size() - top, "more alert"));
+    }
+
+    /** Share of each class held out to choose when to stop training and where to put the threshold. */
+    static final double HOLD_OUT = 0.25;
+
+    /**
+     * Trains a detector on the labelled transactions in {@code csvFile} and saves it to
+     * {@code modelFile}. A quarter of the fraud and a quarter of the genuine purchases (at least one
+     * of each) are held out, so both parts keep the file's fraud rate. The held-out part decides when
+     * training stops and where the F1 threshold goes, and the printed precision, recall and average
+     * precision are measured on it. The model is only saved once training has succeeded.
+     *
+     * @throws IOException if the file can't be read or has a bad row, has no {@code fraud} column,
+     *         has fewer than two frauds or genuine purchases to split, or the model can't be saved
+     */
+    static FraudDetector train(Path csvFile, Path modelFile, long seed, PrintStream out) throws IOException {
+        TransactionCsv.Rows rows;
+        try {
+            rows = TransactionCsv.readRows(csvFile);
+        } catch (java.nio.file.NoSuchFileException e) {
+            throw new IOException("file " + csvFile + " not found", e);
+        }
+        if (!rows.labelled()) {
+            throw new IOException("it has no fraud column, so there is nothing to learn from");
+        }
+        List<Transaction> fraud = new ArrayList<>();
+        List<Transaction> genuine = new ArrayList<>();
+        for (Transaction t : rows.transactions()) (t.fraud() ? fraud : genuine).add(t);
+        if (fraud.size() < 2 || genuine.size() < 2) {
+            throw new IOException("training needs at least 2 frauds and 2 genuine purchases (one of each to hold out), got "
+                    + plural(fraud.size(), "fraud") + " and " + plural(genuine.size(), "genuine purchase"));
+        }
+        Random random = new Random(seed);
+        Collections.shuffle(fraud, random);
+        Collections.shuffle(genuine, random);
+        int heldFraud = Math.max(1, (int) Math.round(HOLD_OUT * fraud.size()));
+        int heldGenuine = Math.max(1, (int) Math.round(HOLD_OUT * genuine.size()));
+        List<Transaction> validation = new ArrayList<>(fraud.subList(0, heldFraud));
+        validation.addAll(genuine.subList(0, heldGenuine));
+        List<Transaction> training = new ArrayList<>(fraud.subList(heldFraud, fraud.size()));
+        training.addAll(genuine.subList(heldGenuine, genuine.size()));
+        // Mix the classes so mini-batches aren't all fraud at the start.
+        Collections.shuffle(training, random);
+
+        FraudDetector detector = FraudDetector.train(training, validation, seed);
+        detector.calibrate(validation);
+
+        double[] scores = detector.scores(validation);
+        boolean[] y = FraudDetector.labels(validation);
+        Metrics.Confusion c = Metrics.confusion(scores, y, detector.threshold());
+        out.printf("Read %s from %s, %s (%.1f%%)%n", plural(rows.transactions().size(), "transaction"),
+                csvFile.getFileName(), plural(fraud.size(), "fraud"), 100.0 * fraud.size() / rows.transactions().size());
+        out.printf("Trained on %,d and held out %,d; training stopped at epoch %d and kept epoch %d%n",
+                training.size(), validation.size(), detector.validationLoss().length, detector.bestEpoch());
+        out.printf("On the held-out part: average precision %.3f; at threshold %.3f, precision %.1f%% and recall %.1f%% (caught %,d of %,d frauds, %s)%n",
+                Metrics.averagePrecision(scores, y), detector.threshold(), 100 * c.precision(), 100 * c.recall(),
+                c.truePositives(), heldFraud, plural(c.falsePositives(), "false alarm"));
+        try {
+            detector.save(modelFile);
+        } catch (java.nio.file.NoSuchFileException e) {
+            throw new IOException("can't save the model to " + modelFile + ": its folder doesn't exist", e);
+        }
+        out.printf("Saved the model to %s%n", modelFile);
+        return detector;
     }
 
     /** The signal that raised the transaction's risk the most, or "-" if none raised it. */
