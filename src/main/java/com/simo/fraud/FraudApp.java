@@ -189,10 +189,19 @@ public class FraudApp {
      * point and no thousands separators, so a spreadsheet or another program reads them back as
      * numbers. The file is only written once the input has been read and scored without a problem.
      *
-     * @throws IOException if a file can't be read or written, the model is damaged or a CSV row is invalid
+     * @throws IOException if a file can't be read or written, the model is damaged, a CSV row is
+     *         invalid, or {@code alertsFile} is the input CSV or the model file, which it would overwrite
      */
     static void score(Path modelFile, Path csvFile, int top, Path alertsFile, PrintStream out) throws IOException {
         if (top < 1) throw new IllegalArgumentException("top must be at least 1, got " + top);
+        if (alertsFile != null) {
+            if (sameFile(alertsFile, csvFile)) {
+                throw new IOException("--out " + alertsFile + " is the file being scored; writing the alerts there would replace it");
+            }
+            if (sameFile(alertsFile, modelFile)) {
+                throw new IOException("--out " + alertsFile + " is the model file; writing the alerts there would replace it");
+            }
+        }
         FraudDetector detector;
         try {
             detector = FraudDetector.load(modelFile);
@@ -261,6 +270,16 @@ public class FraudApp {
         } catch (java.nio.file.NoSuchFileException e) {
             throw new IOException("can't write alerts to " + file + ": its folder doesn't exist", e);
         }
+    }
+
+    /**
+     * Whether two paths name the same file, following links and differences in spelling such as
+     * {@code ./a.csv} and {@code a.csv}. Paths that don't both exist are compared as written, made
+     * absolute and normalised.
+     */
+    static boolean sameFile(Path a, Path b) throws IOException {
+        if (java.nio.file.Files.exists(a) && java.nio.file.Files.exists(b)) return java.nio.file.Files.isSameFile(a, b);
+        return a.toAbsolutePath().normalize().equals(b.toAbsolutePath().normalize());
     }
 
     /** The value of {@code --top}, or -1 if it isn't a whole number of 1 or more. */
